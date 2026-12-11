@@ -22,18 +22,34 @@ export type EvidenceFact = {
     endSec?: number | null;
     reviewBasis?: string | null;
     claimClass?: string | null;
+    acceptedForSku?: boolean | null;
   } | null;
 };
 
 const TESTIMONIAL = /\b(my skin|i have been|i am a fan|i'm a fan|glowing|glowy|hasilnya|kulit saya|dulu|pernah pakai)\b/i;
-const OUTCOME = /\d+(?:\.\d+)?\s*%|\b(?:reduction|decrease|increase)\b/i;
+const RESULT_CLAIM = /\b(?:reduction|decrease|increase)\b|\d+(?:\.\d+)?\s*%\s*(?:smaller|larger|better|more|less|fewer|lower|higher)/i;
 
 export function isSourceTestimonial(fact: EvidenceFact) {
+  if (fact.provenance?.acceptedForSku) return false;
   return fact.provenance?.claimClass === "source_appearance" || TESTIMONIAL.test(fact.statement || "");
 }
 
+export function isResultClaim(statement: string) {
+  return RESULT_CLAIM.test(statement || "");
+}
+
+export function marketplaceListingBasis(provider?: string) {
+  if (provider === "amazon") return "Published on the Amazon listing.";
+  if (provider === "shopee") return "Published on the Shopee listing.";
+  return "Published on the marketplace listing.";
+}
+
+export function isPublishedListingBasis(basis: string) {
+  return /^Published on the .+ listing\.$/.test((basis || "").trim());
+}
+
 export function isOutcomeClaim(fact: EvidenceFact) {
-  return OUTCOME.test(fact.statement || "");
+  return isResultClaim(fact.statement || "");
 }
 
 export function factSource(fact: EvidenceFact): FactSource {
@@ -63,7 +79,7 @@ export type FactPresentation = {
   sourceLabel: string;
   category: FactCategory | null;
   categoryLabel: string;
-  status: "Confirmed for this SKU" | "Needs review" | "Rejected" | "Extracted";
+  status: "Confirmed for this SKU" | "Source quote kept" | "Needs review" | "Rejected" | "Extracted";
   eligible: boolean;
   testimonial: boolean;
   outcome: boolean;
@@ -93,10 +109,12 @@ export function presentFact(fact: EvidenceFact): FactPresentation {
   const basis = factBasis(fact);
   const source = factSource(fact);
   const category = factCategory(fact);
+  const shopCopy = source === "listing" && isPublishedListingBasis(basis);
   let status: FactPresentation["status"] = "Extracted";
   if (fact.state === "REJECTED" || fact.state === "CONFLICTED") status = "Rejected";
+  else if (testimonial && basis.length >= 8) status = "Source quote kept";
   else if (testimonial) status = "Needs review";
-  else if (fact.state === "CONFIRMED" && basis.length >= 8 && (!outcome || /\b(measured|study|lab)\b/i.test(basis))) status = "Confirmed for this SKU";
+  else if (fact.state === "CONFIRMED" && basis.length >= 8 && (shopCopy || !outcome || /\b(measured|study|lab)\b/i.test(basis))) status = "Confirmed for this SKU";
   else if (fact.state === "CONFIRMED" || outcome) status = "Needs review";
   const eligible = status === "Confirmed for this SKU" && !testimonial;
   return {

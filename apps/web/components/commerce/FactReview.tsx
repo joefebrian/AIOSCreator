@@ -57,6 +57,7 @@ export function FactReview({
   const [addCategory, setAddCategory] = useState<FactCategory>("usage");
   const [addText, setAddText] = useState("");
   const [error, setError] = useState("");
+  const [notice, setNotice] = useState("");
   const [busy, setBusy] = useState("");
   const showAge = ageSuitabilityApplies(category, facts);
   const images = media.filter((item) => item.url.startsWith("/api/media/") && !/\.(mp4|webm|mov)(\?|$)/i.test(item.url));
@@ -112,12 +113,29 @@ export function FactReview({
   }
 
   async function post(body: Record<string, unknown>) {
-    setBusy("save");
+    setBusy(body.op === "file-listing-facts" ? "file" : "save");
     setError("");
     try {
       const res = await fetch("/api/commerce/catalog", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(body) });
       const json = await res.json();
       if (!res.ok) throw new Error(json.error || "Could not save the fact.");
+      if (body.op === "confirm-fact") {
+        setNotice("Confirmed for this SKU.");
+        setSelectedFact("");
+        setBasis("");
+      }
+      if (body.op === "file-listing-facts") {
+        const confirmed = Number(json.confirmed || 0);
+        const skipped = Number(json.skipped || 0);
+        const pending = skipped ? ` ${skipped} UGC video line${skipped === 1 ? "" : "s"} still need review.` : "";
+        if (confirmed) {
+          setNotice(`Confirmed ${confirmed} listing fact${confirmed === 1 ? "" : "s"}.${pending}`);
+        } else if (json.already) {
+          setNotice(`The marketplace description is already confirmed for this SKU.${pending}`);
+        } else {
+          setNotice("UGC video lines stay for review until you confirm each one.");
+        }
+      }
       onChanged();
     } catch (err) {
       setError(err instanceof Error ? err.message : String(err));
@@ -170,6 +188,11 @@ export function FactReview({
         {pane === "facts" ? (
         <div data-fact-review>
         {showAge ? <p className="mb-4 text-[12px] text-[#6B7280]" data-age-suitability>Age suitability is the recommended user age from a source. It is separate from creator or audience age.{hasAgeFact ? "" : " No sourced age limit is stored."}</p> : null}
+        <div className="mb-3 flex flex-wrap items-center justify-between gap-2">
+          <p className="max-w-xl text-[12px] text-[#6B7280]">Lines from the Amazon or Shopee description are this SKU's facts. Lines taken from a UGC reference video stay for review.</p>
+          <Btn type="button" variant="ghost" disabled={busy === "file"} onClick={() => void post({ op: "file-listing-facts", skuId })}>{busy === "file" ? "Confirming…" : "Confirm listing facts"}</Btn>
+        </div>
+        {notice ? <p className="mb-3 text-[12px] text-[#166534]" data-fact-file-notice>{notice}</p> : null}
         <ul>
           {facts.map((fact) => {
             const view = presentFact(fact);
@@ -184,7 +207,7 @@ export function FactReview({
                 </button>
                 {open ? (
                   <div className="mt-2 grid gap-2">
-                    {view.testimonial ? <p data-source-testimonial>Source testimonial. The transcript can stay on file. It is not this SKU's result and it is not the new creator's experience.</p> : null}
+                    {view.testimonial ? <p data-source-testimonial>Source testimonial from the reference video. Confirm accepts it for this SKU.</p> : null}
                     {view.outcome ? <p>Numeric outcome. It stays unconfirmed until a measurement source is recorded.</p> : null}
                     {view.excerpt ? <p className="text-[#6B7280]">Excerpt · {view.excerpt}</p> : null}
                     {fact.provenance?.startSec != null ? <p className="text-[#6B7280]">Timecode · {fact.provenance.startSec}s{fact.provenance.endSec != null ? `–${fact.provenance.endSec}s` : ""}</p> : null}
@@ -196,16 +219,15 @@ export function FactReview({
                       </form>
                     ) : (
                       <div className="flex flex-wrap gap-3">
-                        {view.testimonial ? <span className="text-[#6B7280]">Confirm for this SKU is unavailable</span> : (
-                          <form className="flex flex-wrap items-center gap-2" data-confirm-fact={fact.id} onSubmit={(event) => { event.preventDefault(); void post({ op: "confirm-fact", factId: fact.id, basis }); }}>
-                            <input className={inputClass + " mt-0 max-w-xs"} value={basis} aria-label="Review basis" placeholder="What was compared" onChange={(event) => setBasis(event.target.value)} />
-                            <button type="submit" className="font-semibold text-[#652DFF]" disabled={busy === "save"}>Confirm for this SKU</button>
-                          </form>
-                        )}
+                        <form className="flex flex-wrap items-center gap-2" data-confirm-fact={fact.id} onSubmit={(event) => { event.preventDefault(); void post({ op: "confirm-fact", factId: fact.id, basis }); }}>
+                          <input className={inputClass + " mt-0 max-w-xs"} value={basis} aria-label="Review basis" placeholder={view.testimonial ? "Why this quote stays" : "What was compared"} onChange={(event) => setBasis(event.target.value)} />
+                          <button type="submit" className="font-semibold text-[#652DFF]" disabled={busy === "save"}>Confirm</button>
+                        </form>
                         <button type="button" className="font-semibold text-[#652DFF]" onClick={() => { setEditing(fact.id || ""); setDraft(fact.statement); }}>Edit</button>
                         <button type="button" className="font-semibold text-[#B91C1C]" onClick={() => void post({ op: "reject-fact", factId: fact.id, basis: basis || "Not this SKU's property." })}>Reject</button>
                       </div>
                     )}
+                    {error ? <p className="text-sm text-[#B91C1C]" data-fact-error>{error}</p> : null}
                   </div>
                 ) : null}
               </li>

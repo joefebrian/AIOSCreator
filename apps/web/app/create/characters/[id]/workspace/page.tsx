@@ -198,7 +198,7 @@ function WorkspaceInner() {
         body: JSON.stringify({
           ...opts,
           characterId: id,
-          engineId: opts.engineId || "minimax-h3",
+          engineId: opts.engineId || "wan-3-0-std",
         }),
       });
       const json = await res.json();

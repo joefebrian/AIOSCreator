@@ -3,7 +3,7 @@ import fs from "node:fs";
 import path from "node:path";
 import { dataRoot, ensureDataDirs } from "./paths";
 
-export type ApiProviderId = "comet" | "openai" | "byteplus" | "kling" | "wavespeed" | "fal" | "dashscope" | "xai" | "higgsfield" | "meta";
+export type ApiProviderId = "comet" | "openai" | "byteplus" | "kling" | "wavespeed" | "fal" | "dashscope" | "xai" | "higgsfield" | "meta" | "gemini";
 export type AccountTier = "gratis" | "murah" | "paid";
 export type AccountStatus = "live" | "dead" | "limited";
 
@@ -49,6 +49,7 @@ export const API_PROVIDER_DEFS: {
   { id: "xai", name: "xAI Grok Imagine", baseURL: "https://api.x.ai/v1" },
   { id: "higgsfield", name: "Higgsfield", baseURL: "https://api.higgsfield.ai" },
   { id: "meta", name: "Meta Muse", baseURL: "https://api.meta.ai/v1" },
+  { id: "gemini", name: "Google Gemini", baseURL: "https://generativelanguage.googleapis.com" },
 ];
 
 const TIER_RANK: Record<AccountTier, number> = { gratis: 0, murah: 1, paid: 2 };

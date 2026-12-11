@@ -547,7 +547,7 @@ function asVision(raw: string): VisionNote | null {
   }
 }
 
-async function observeStoredFrames(file: string, durationSec: number): Promise<{ note: VisionNote; provider: string | null; error: string | null }> {
+export async function observeStoredFrames(file: string, durationSec: number): Promise<{ note: VisionNote; provider: string | null; error: string | null }> {
   const client = (() => {
     try {
       return configuredVisionClient();
@@ -631,7 +631,7 @@ async function observeStoredFrames(file: string, durationSec: number): Promise<{
 
 type SpeechSegment = { startSec: number; endSec: number; text: string };
 
-async function transcribeStoredAudio(file: string, durationSec: number): Promise<{ segments: SpeechSegment[]; provider: string | null; error: string | null }> {
+export async function transcribeStoredAudio(file: string, durationSec: number): Promise<{ segments: SpeechSegment[]; provider: string | null; error: string | null }> {
   const key = process.env.OPENAI_API_KEY || "";
   if (!key) return { segments: [], provider: null, error: "No speech service is configured." };
   const cap = spendStatus(Math.max(0.01, (durationSec / 60) * 0.006));

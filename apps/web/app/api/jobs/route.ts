@@ -1,7 +1,7 @@
 import { NextResponse } from "next/server";
 import { comfyQueueBusy } from "@/lib/comfy";
 import { jobOccupiesGpu } from "@/lib/job-gpu";
-import { jobBelongsToCharacter, listJobs, liveModules, updateJob } from "@/lib/store";
+import { jobBelongsToCharacter, listJobs, listOpenJobs, liveModules, updateJob } from "@/lib/store";
 
 export const runtime = "nodejs";
 
@@ -23,17 +23,22 @@ export async function GET(req: Request) {
   const url = new URL(req.url);
   const characterId = url.searchParams.get("characterId") || "";
   const productId = url.searchParams.get("productId") || "";
+  const source = url.searchParams.get("source") || "";
   const live = url.searchParams.get("live") === "1";
-  if (!live) await reapStaleRunningJobs();
+  if (live) {
+    return NextResponse.json({ jobs: listOpenJobs() });
+  }
+  await reapStaleRunningJobs();
   const all = listJobs();
   let scoped = all;
   if (characterId) scoped = scoped.filter((j) => jobBelongsToCharacter(j, characterId));
   if (productId) scoped = scoped.filter((j) => j.productId === productId || (j.input || "").includes(productId));
-  const jobs = live ? scoped.filter((j) => j.status === "running" || j.status === "queued") : scoped;
+  if (source) scoped = scoped.filter((j) => j.source === source).slice(0, 12);
+  const modules = liveModules(all);
   return NextResponse.json({
-    jobs,
-    liveModules: liveModules(),
-    modulesLive: liveModules().length,
+    jobs: scoped,
+    liveModules: modules,
+    modulesLive: modules.length,
     modulesTotal: 7,
   });
 }

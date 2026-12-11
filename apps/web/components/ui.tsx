@@ -3,7 +3,7 @@ import type { ButtonHTMLAttributes, ReactNode } from "react";
 import { cn } from "@/lib/cn";
 
 export const inputClass =
-  "mt-1 w-full rounded-xl border border-[#E6E8EE] bg-white px-3 py-2 text-sm outline-none transition placeholder:text-[#9CA3AF] focus:border-[#652DFF] focus:ring-2 focus:ring-[#652DFF]/15";
+  "mt-1 w-full rounded-xl border border-[#E6E8EE] bg-white px-3 py-2 text-sm text-[#0B0F2B] outline-none transition placeholder:text-[#6B7280] focus:border-[#652DFF] focus:ring-2 focus:ring-[#652DFF]/25";
 
 export function Page({
   kicker,
@@ -57,10 +57,10 @@ export function Btn({
     <button
       {...props}
       className={cn(
-        "inline-flex items-center justify-center rounded-xl px-3.5 py-2 text-[13px] font-semibold transition disabled:cursor-not-allowed disabled:opacity-45",
-        variant === "primary" && "bg-[#652DFF] text-white hover:bg-[#5725e0]",
-        variant === "ghost" && "border border-[#E6E8EE] bg-white text-[#0B0F2B] hover:border-[#652DFF]/40",
-        variant === "danger" && "text-red-600 hover:bg-red-50",
+        "inline-flex items-center justify-center rounded-xl px-3.5 py-2 text-[13px] font-semibold leading-5 transition disabled:cursor-not-allowed disabled:opacity-45",
+        variant === "primary" && "bg-[#652DFF] text-white hover:bg-[#5424d6]",
+        variant === "ghost" && "border border-[#D8DCE6] bg-white text-[#0B0F2B] hover:border-[#652DFF]",
+        variant === "danger" && "text-[#B91C1C] hover:bg-[#FEF2F2]",
         className,
       )}
     >
@@ -90,7 +90,7 @@ export function Pill({
     <span
       className={cn(
         "inline-flex items-center rounded-full px-2 py-0.5 text-[10px] font-semibold",
-        tone === "muted" && "bg-[#F3F4F8] text-[#6B7280]",
+        tone === "muted" && "bg-[#F3F4F8] text-[#374151]",
         tone === "on" && "bg-[#652DFF] text-white",
         tone === "ready" && "bg-[#ECFDF3] text-[#15803D]",
         tone === "warn" && "bg-[#FFF7ED] text-[#C2410C]",
@@ -104,7 +104,7 @@ export function Pill({
 
 export function TextLink({ href, children }: { href: string; children: ReactNode }) {
   return (
-    <Link href={href} className="font-semibold text-[#652DFF] hover:underline">
+    <Link href={href} className="font-semibold text-[#652DFF] underline-offset-2 hover:underline">
       {children}
     </Link>
   );

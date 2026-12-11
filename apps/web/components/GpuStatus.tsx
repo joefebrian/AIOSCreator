@@ -42,7 +42,9 @@ export function GpuProvider({ children }: { children: ReactNode }) {
 
   useEffect(() => {
     let alive = true;
+    let timer = 0;
     const tick = async () => {
+      let busyNow = false;
       try {
         const c = await fetch("/api/comfy/status").then((r) => r.json());
         if (alive) setOnline(Boolean(c.ok));
@@ -51,14 +53,15 @@ export function GpuProvider({ children }: { children: ReactNode }) {
       }
       try {
         const j = await fetch("/api/jobs?live=1").then((r) => r.json());
-        const run = (j.jobs || []).find((x: { status?: string; provider?: string; model?: string; kind?: string }) =>
+        const runJob = (j.jobs || []).find((x: { status?: string; provider?: string; model?: string; kind?: string }) =>
           jobOccupiesGpu(x),
-        ) as { model?: string; kind?: string; createdAt?: string; status?: string; provider?: string } | undefined;
+        ) as { model?: string; kind?: string; createdAt?: string } | undefined;
         if (!alive) return;
-        if (run) {
+        if (runJob) {
+          busyNow = true;
           setBusy(true);
-          setLabel(prettyModel(run.model, run.kind));
-          const t = Date.parse(run.createdAt || "");
+          setLabel(prettyModel(runJob.model, runJob.kind));
+          const t = Date.parse(runJob.createdAt || "");
           setStarted(Number.isFinite(t) ? t : Date.now());
         } else {
           setBusy(false);
@@ -68,12 +71,12 @@ export function GpuProvider({ children }: { children: ReactNode }) {
       } catch {
         /* ignore */
       }
+      if (alive) timer = window.setTimeout(() => void tick(), busyNow ? 2500 : 8000);
     };
     void tick();
-    const id = window.setInterval(() => void tick(), 2500);
     return () => {
       alive = false;
-      window.clearInterval(id);
+      window.clearTimeout(timer);
     };
   }, []);
 

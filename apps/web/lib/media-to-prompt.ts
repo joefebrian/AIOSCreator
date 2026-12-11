@@ -12,6 +12,7 @@ import { videoProcedureNote } from "./research-flow";
 import { mediaUrlToPath, uploadFile } from "./paths";
 import { activeProvider } from "./providers";
 import { assertSpendAllowed } from "./spend-cap";
+import { freezeStillPrompt, MOTION_ONLY_RULE, motionOnlyPrompt, STILL_FRAME_RULE } from "./still-motion-split";
 
 export type MediaToPrompt = {
   kind: "image" | "video";
@@ -135,10 +136,12 @@ const SYSTEM = `You write generation prompts for CreatorOS (photoreal UGC stills
 Return ONLY JSON.
 For a STILL:
 {"imagePrompt":"...","motionPrompt":""}
-imagePrompt = pose, wardrobe, scene, lighting, lens. No real-person names. No markdown.
+${STILL_FRAME_RULE} No real-person names. No markdown.
 
 For a VIDEO, also fill the motion CHECKLIST (what you see in the frames, not a new story):
 {"imagePrompt":"...","motionPrompt":"...","singing":false,"speaking":false,"lipSync":"...","performance":[{"start":0,"end":1.5,"beat":"..."},{"start":1.5,"end":3.5,"beat":"..."},{"start":3.5,"end":5,"beat":"..."}],"camera":"...","audio":"...","negative":"..."}
+${STILL_FRAME_RULE}
+${MOTION_ONLY_RULE}
 Rules for video checklist:
 - performance beats must cover the window in seconds. Small real motion only.
 - lipSync: describe mouth vs audio. If silent, say no speech.
@@ -280,13 +283,15 @@ export async function mediaToPrompt(url: string): Promise<MediaToPrompt> {
       units: tokens,
       unit: "token",
     });
+    const imagePrompt = freezeStillPrompt(pack.imagePrompt, true);
+    const motionPrompt = video ? motionOnlyPrompt(pack.motionPrompt, true) : "";
     const note = video
       ? videoProcedureNote({ durationSec, windowSec, trimmed, tooShort })
       : "Still — one frame to Qwen VL. No mega checklist (video only).";
     const megaPrompt = video
       ? formatMegaChecklist({
-          imagePrompt: pack.imagePrompt,
-          motionPrompt: pack.motionPrompt,
+          imagePrompt,
+          motionPrompt,
           durationSec: windowSec || durationSec,
           kind: "video",
           singing: pack.singing,
@@ -300,8 +305,8 @@ export async function mediaToPrompt(url: string): Promise<MediaToPrompt> {
       : undefined;
     return {
       kind: video ? "video" : "image",
-      imagePrompt: pack.imagePrompt,
-      motionPrompt: pack.motionPrompt,
+      imagePrompt,
+      motionPrompt,
       durationSec: video ? durationSec : undefined,
       windowSec: video ? windowSec : undefined,
       windowStartSec: video ? windowStartSec : undefined,

@@ -93,7 +93,7 @@ function main() {
   const japan = first.listings.find((row) => row.skuId === first.legacy.find((link) => link.productId === "p-jp")?.skuId);
   check("unknown market stays unassigned", japan?.market == null && japan?.marketProvisional === true);
   check("price not converted", first.offers.every((row) => !row.currency || row.currency === "USD"));
-  check("facts stay extracted", first.facts.every((row) => row.state === "EXTRACTED"));
+  check("shop description is a confirmed SKU fact", first.facts.length > 0 && first.facts.every((row) => row.state === "CONFIRMED" && row.reviewBasis === "Published on the Amazon listing."));
 
   const my = addCatalogListing({
     skuId: us!.skuId,

@@ -2,6 +2,7 @@
 
 import { useEffect, useState } from "react";
 import { Btn, EmptyState, Page, Pill, Surface, TextLink } from "@/components/ui";
+import { disclosureIssue } from "@/lib/affiliate-skill";
 
 type Account = { id: string; platform: string; accountName: string; handle?: string };
 type Post = {
@@ -9,6 +10,8 @@ type Post = {
   accountId: string;
   platform: string;
   caption: string;
+  commercial?: boolean;
+  disclosure?: string;
   title?: string;
   mediaUrl: string;
   mediaType?: string;
@@ -172,6 +175,8 @@ export default function QueuePage() {
                     <Pill tone={p.approval === "approved" ? "on" : "warn"}>{p.approval}</Pill>
                   </p>
                   <p className="mt-1 line-clamp-2 text-[13px] text-[#4B5563]">{p.caption || p.title || "No caption"}</p>
+                  {p.disclosure ? <p className="mt-1 text-[12px] text-[#6B7280]">Disclosure · {p.disclosure}</p> : null}
+                  {disclosureIssue(p) ? <p className="mt-1 text-[12px] text-[#B91C1C]">{disclosureIssue(p)}</p> : null}
                   {p.scheduledAt ? <p className="mt-1 text-[12px] text-[#6B7280]">{new Date(p.scheduledAt).toLocaleString()}</p> : null}
                   {p.boardName ? <p className="mt-1 text-[12px] text-[#6B7280]">Board · {p.boardName}</p> : null}
                   {href ? (
@@ -188,16 +193,16 @@ export default function QueuePage() {
                 </div>
                 <div className="flex flex-wrap gap-2">
                   {p.approval !== "approved" && !done ? (
-                    <Btn type="button" disabled={busy.startsWith(p.id)} onClick={() => void act(p.id, "approve")}>
+                    <Btn type="button" disabled={busy.startsWith(p.id) || Boolean(disclosureIssue(p))} onClick={() => void act(p.id, "approve")}>
                       Approve
                     </Btn>
                   ) : null}
                   {!done ? (
-                    <Btn type="button" disabled={busy.startsWith(p.id) || p.approval !== "approved"} onClick={() => void act(p.id, "publish")}>
+                    <Btn type="button" disabled={busy.startsWith(p.id) || p.approval !== "approved" || Boolean(disclosureIssue(p))} onClick={() => void act(p.id, "publish")}>
                       Publish
                     </Btn>
                   ) : null}
-                  <Btn type="button" variant="ghost" disabled={busy.startsWith(p.id)} onClick={() => void act(p.id, "export")}>
+                  <Btn type="button" variant="ghost" disabled={busy.startsWith(p.id) || Boolean(disclosureIssue(p))} onClick={() => void act(p.id, "export")}>
                     Export
                   </Btn>
                   <Btn

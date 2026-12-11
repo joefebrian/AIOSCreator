@@ -38,7 +38,7 @@ const COPY: Record<string, { title: string; body: string }> = {
   },
   "/create/short-drama": {
     title: "ShortDrama",
-    body: "Rail: Script → Board (framing/camera/wardrobe) → Generate still/I2V → Stitch. Cast lock from Characters. One shot at a time.",
+    body: "Back stays inside the series. Review runs the Shuohao, Manju, screenwriting, and Zenstory checks before a clip. Seedance runs only on Episode clip.",
   },
   "/intelligence/research": {
     title: "Research",

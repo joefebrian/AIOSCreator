@@ -98,10 +98,10 @@ export const IMAGE_PRESETS: {
   },
   {
     id: "nano-banana",
-    name: "Nano Banana · Gemini",
-    baseURL: "",
-    model: "gemini-2.5-flash-image",
-    hint: "Was Comet-only. Pipe removed — no remaining provider.",
+    name: "Nano Banana 2.1",
+    baseURL: "https://generativelanguage.googleapis.com",
+    model: "gemini-nano-banana-2.1",
+    hint: "Google Gemini. Generate + edit, up to 14 refs. 1K. Paid tier — free quota is 0.",
   },
   {
     id: "grok-imagine",
@@ -240,8 +240,9 @@ function inferApiProvider(engineId: ImageEngineId, baseURL: string): ApiProvider
   if (u.includes("x.ai") || u.includes("xai")) return "xai";
   if (u.includes("byteplus") || u.includes("volces") || u.includes("ark.")) return "byteplus";
   if (u.includes("wavespeed")) return "wavespeed";
+  if (u.includes("generativelanguage") || u.includes("googleapis.com")) return "gemini";
 
-  if (engineId === "nano-banana") throw new Error("Nano Banana has no remaining provider (Comet removed).");
+  if (engineId === "nano-banana") return "gemini";
   if (engineId === "gpt-image-2" || engineId === "gpt-image-2.5" || engineId === "gpt-image-2.5-flare") return "openai";
   if (engineId === "grok-imagine" || engineId === "grok-imagine-tryon") return "xai";
   if (engineId === "kolors-virtual-try-on" || engineId === "kling-image-omni") return "kling";

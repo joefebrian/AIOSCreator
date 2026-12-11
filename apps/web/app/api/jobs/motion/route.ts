@@ -1,7 +1,8 @@
 import { randomUUID } from "node:crypto";
 import fs from "node:fs";
 import { after, NextResponse } from "next/server";
-import { cometSeedanceI2V, falDreamActorV2, grokImagineVideoI2V, higgsfieldKlingStdI2V, higgsfieldSeedanceExtendVideo, hostPublicFile, klingMotionControl, sanitizeCloudVideoPrompt } from "@/lib/cloud-video";
+import { cometSeedanceI2V, falDreamActorV2, grokImagineVideoI2V, higgsfieldKlingStdI2V, hostPublicFile, klingMotionControl, sanitizeCloudVideoPrompt } from "@/lib/cloud-video";
+import { byteplusSeedanceClip } from "@/lib/byteplus-dreamina";
 import { dashscopeWan3Video } from "@/lib/dashscope-wan";
 import { comfyFreeVram, comfyH3I2V, comfyH3I2VLong, comfyH3R2V, comfyHunyuanI2V, comfyLtxI2V, comfyWanAnimate2, comfyWanI2V } from "@/lib/comfy";
 import { resolveMotionEngine } from "@/lib/engines";
@@ -87,7 +88,7 @@ export async function POST(req: Request) {
     createdAt: now,
     updatedAt: now,
     model: engine.id,
-    provider: route?.provider || "comfy",
+    provider: engine.id === "seedance-2-5" || engine.id === "seedance-2-5-extend" ? "byteplus" : route?.provider || "comfy",
     characterId: body.characterId?.trim() || undefined,
     productId: body.productId?.trim() || undefined,
     source: body.source === "studio" || body.nodeId ? "studio" : body.source === "ugc-factory" ? "ugc-factory" : body.source,
@@ -192,7 +193,7 @@ export async function POST(req: Request) {
         fs.writeFileSync(dest, buffer);
       } else if (engineId === "seedance-2-5-extend") {
         if (!mot || !fs.existsSync(mot)) throw new Error("Seedance Extend needs a source video (previous clip).");
-        const buffer = await higgsfieldSeedanceExtendVideo(mot, prompt || "", durationSec, src);
+        const buffer = await byteplusSeedanceClip({ stillPath: src, videoPath: mot, prompt: prompt || "", seconds: durationSec });
         fs.writeFileSync(dest, buffer);
       } else if (engineId === "kling-3-0-std") {
         try {
@@ -205,7 +206,18 @@ export async function POST(req: Request) {
           const buffer = await grokImagineVideoI2V(src, prompt || "", durationSec);
           fs.writeFileSync(dest, buffer);
         }
-      } else if (engineId === "seedance-2-5" || engineId === "seedance-2-0") {
+      } else if (engineId === "seedance-2-5") {
+        try {
+          const buffer = await byteplusSeedanceClip({ stillPath: src, extraPaths, prompt: prompt || "", seconds: durationSec });
+          fs.writeFileSync(dest, buffer);
+        } catch (err) {
+          const msg = err instanceof Error ? err.message : String(err);
+          if (!/\bnsfw\b|safety|sexual|inappropriate|content policy|green net/i.test(msg)) throw err;
+          updateJob(jobId, { progress: "Cloud safety — Grok Imagine Video…" });
+          const buffer = await grokImagineVideoI2V(src, prompt || "", durationSec);
+          fs.writeFileSync(dest, buffer);
+        }
+      } else if (engineId === "seedance-2-0") {
         try {
           const buffer = await cometSeedanceI2V(src, prompt || "", durationSec, engineId, extraPaths);
           fs.writeFileSync(dest, buffer);

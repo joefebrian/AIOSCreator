@@ -323,12 +323,29 @@ export function clearRevamp() {
   writeStore(store);
 }
 
+export function factoryOpenRouterConfig() {
+  return {
+    apiKey: factoryOpenRouterKey(),
+    baseURL: "https://openrouter.ai/api/v1",
+    headers: { "HTTP-Referer": "http://localhost:3000", "X-Title": "CreatorOS" } as Record<string, string>,
+  };
+}
+
+function factoryOpenRouterKey() {
+  try {
+    const saved = JSON.parse(fs.readFileSync(path.join(dataRoot(), "db", "factory-openrouter.json"), "utf8")) as { apiKey?: string };
+    return (saved.apiKey || "").trim();
+  } catch {
+    return "";
+  }
+}
+
 export function jevConfig() {
   const store = readStore();
   const apiKey =
+    factoryOpenRouterKey() ||
     (store.jev?.apiKey || "").trim() ||
-    (process.env.OPENROUTER_API_KEY || "").trim() ||
-    (openRouterAccount()?.apiKey || "").trim();
+    (process.env.OPENROUTER_API_KEY || "").trim();
   return {
     apiKey,
     model: store.jev?.model || "typesafe/jev-1.13",

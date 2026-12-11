@@ -68,6 +68,9 @@ export default function ProgramsPage() {
   const [loaded, setLoaded] = useState(false);
   const [involve, setInvolve] = useState<Involve>({ hasKey: false, hasSecret: false, offerMy: 0, offerTh: 0 });
   const [involveDraft, setInvolveDraft] = useState({ key: "", secret: "", offerMy: "", offerTh: "" });
+  const [lookupQ, setLookupQ] = useState("");
+  const [lookupRows, setLookupRows] = useState<{ name: string; url: string; reward: string; cookieDays: number; stars: number }[]>([]);
+  const [lookupNote, setLookupNote] = useState("");
 
   async function load() {
     const res = await fetch("/api/commerce/programs");
@@ -137,6 +140,25 @@ export default function ProgramsPage() {
       setInvolve(nextInvolve);
       setInvolveDraft({ key: "", secret: "", offerMy: nextInvolve.offerMy ? String(nextInvolve.offerMy) : "", offerTh: nextInvolve.offerTh ? String(nextInvolve.offerTh) : "" });
       setNotice("Involve Asia saved.");
+    } catch (err) {
+      setError(err instanceof Error ? err.message : String(err));
+    } finally {
+      setBusy("");
+    }
+  }
+
+  async function lookup(event: React.FormEvent) {
+    event.preventDefault();
+    setBusy("lookup");
+    setError("");
+    setLookupNote("");
+    setLookupRows([]);
+    try {
+      const res = await fetch(`/api/commerce/programs/lookup?q=${encodeURIComponent(lookupQ.trim())}`);
+      const json = await res.json();
+      if (!res.ok) throw new Error(json.error || "lookup failed");
+      setLookupRows(json.programs || []);
+      setLookupNote(json.note || "");
     } catch (err) {
       setError(err instanceof Error ? err.message : String(err));
     } finally {
@@ -353,6 +375,49 @@ export default function ProgramsPage() {
             >
               {busy === "involve" ? "Saving…" : "Save"}
             </button>
+          </form>
+        </section>
+
+        <section className="lg:col-span-2">
+          <h2 className="mb-1.5 px-1 text-[11px]! leading-none! font-semibold! text-[#9CA3AF]">Directory</h2>
+          <form
+            className="rounded-xl border border-[#E6E8EE] bg-white px-3 py-3 shadow-[0_1px_0_rgba(15,23,42,0.04)]"
+            onSubmit={(event) => void lookup(event)}
+          >
+            <p className="text-[13px] font-semibold text-[#111827]">Outside programs</p>
+            <p className="mt-0.5 text-[12px] leading-snug text-[#6B7280]">
+              Search the public directory. A result does not change Amazon, Shopee, AliExpress, or TikTok Shop.
+            </p>
+            <div className="mt-3 flex gap-2">
+              <label htmlFor="program-lookup" className="sr-only">Program name</label>
+              <input
+                id="program-lookup"
+                name="program-lookup"
+                value={lookupQ}
+                onChange={(event) => setLookupQ(event.target.value)}
+                placeholder="Program name"
+                className="h-8 min-w-0 flex-1 rounded-lg border border-[#E6E8EE] bg-white px-3 text-[13px]! leading-none! outline-none focus:border-[#111827]"
+              />
+              <button
+                type="submit"
+                disabled={busy === "lookup" || lookupQ.trim().length < 2}
+                className="h-8 shrink-0 rounded-lg bg-[#111827] px-3 text-[12px]! leading-none! font-semibold! text-white disabled:opacity-40"
+              >
+                {busy === "lookup" ? "Searching…" : "Look up"}
+              </button>
+            </div>
+            {lookupNote ? <p className="mt-2 text-[12px] text-[#6B7280]">{lookupNote}</p> : null}
+            {lookupRows.length ? (
+              <ul className="mt-2 divide-y divide-[#F3F4F8]">
+                {lookupRows.map((row) => (
+                  <li key={row.name} className="py-2 text-[12px] text-[#111827]">
+                    <span className="font-semibold">{row.name}</span>
+                    {row.reward ? <span className="text-[#6B7280]"> · {row.reward}</span> : null}
+                    {row.cookieDays ? <span className="text-[#6B7280]"> · {row.cookieDays} day cookie</span> : null}
+                  </li>
+                ))}
+              </ul>
+            ) : null}
           </form>
         </section>
 

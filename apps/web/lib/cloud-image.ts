@@ -3,11 +3,11 @@ import { randomBytes } from "node:crypto";
 import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
-import { cloudHttpError, withCloudFailover, type CloudCreds } from "./cloud-router";
+import { cloudHttpError, geminiHeaders, withCloudFailover, type CloudCreds } from "./cloud-router";
 import { grokImagineStill } from "./grok-imagine";
 import { isTryOnEngine, runVirtualTryOn } from "./virtual-tryon";
 import { higgsfieldMarketingStill } from "./higgsfield";
-import { gptImageSize, seedreamSize } from "./image-aspect";
+import { gptImageSize, parseImageAspect, seedreamSize } from "./image-aspect";
 import { normalizeStillRefs, type GenerateStillOpts, type StillRefs } from "./still-refs";
 
 function mimeOf(file: string) {
@@ -221,6 +221,10 @@ async function qwenImage30Still(p: CloudCreds, prompt: string, refs: StillRefs, 
 function walkInlineImage(node: unknown): Buffer | undefined {
   if (!node || typeof node !== "object") return undefined;
   const row = node as Record<string, unknown>;
+  if ((row.type === "image" || row.type === "image_content") && typeof row.data === "string") {
+    const block = bufferFromB64(row.data);
+    if (block) return block;
+  }
   const inline = (row.inline_data || row.inlineData) as { data?: string; mime_type?: string } | undefined;
   if (inline?.data) return Buffer.from(inline.data, "base64");
   for (const v of Object.values(row)) {
@@ -237,35 +241,87 @@ function walkInlineImage(node: unknown): Buffer | undefined {
   return undefined;
 }
 
-async function nanoBananaStill(p: CloudCreds, prompt: string, refs: StillRefs, kind?: string) {
-  const parts: Record<string, unknown>[] = [{ text: prompt }];
-  for (const file of refList(refs, kind)) {
-    parts.push({
-      inline_data: {
-        mime_type: mimeOf(file),
-        data: fs.readFileSync(file).toString("base64"),
-      },
+function bufferFromB64(data: unknown): Buffer | undefined {
+  if (typeof data !== "string" || data.length < 32) return undefined;
+  const buf = Buffer.from(data, "base64");
+  return buf.length > 32 ? buf : undefined;
+}
+
+function imageFromInteraction(node: unknown): Buffer | undefined {
+  if (!node || typeof node !== "object") return undefined;
+  const row = node as Record<string, unknown>;
+  const direct = (row.output_image || row.outputImage) as { data?: string } | undefined;
+  const fromDirect = bufferFromB64(direct?.data);
+  if (fromDirect) return fromDirect;
+  const outputs = row.outputs;
+  if (Array.isArray(outputs)) {
+    for (const item of outputs) {
+      if (!item || typeof item !== "object") continue;
+      const part = item as { type?: string; data?: string; image?: { data?: string } };
+      if (part.type === "image" || part.type === "image_content") {
+        const hit = bufferFromB64(part.data) || bufferFromB64(part.image?.data);
+        if (hit) return hit;
+      }
+    }
+  }
+  return walkInlineImage(node);
+}
+
+function interactionError(json: Record<string, unknown>) {
+  const err = json.error as { message?: string } | undefined;
+  if (err?.message) return err.message;
+  return typeof json.message === "string" ? json.message : "";
+}
+
+async function nanoBananaStill(p: CloudCreds, prompt: string, refs: StillRefs, kind?: string, aspect?: string) {
+  const files: string[] = [];
+  for (const file of [...refList(refs, kind), ...(refs.extra || [])]) {
+    if (file && fs.existsSync(file) && !files.includes(file)) files.push(file);
+  }
+  const input: Record<string, unknown>[] = [{ type: "text", text: prompt }];
+  for (const file of files.slice(0, 14)) {
+    input.push({
+      type: "image",
+      mime_type: mimeOf(file),
+      data: fs.readFileSync(file).toString("base64"),
     });
   }
-  const res = await fetch(`${p.baseURL}/v1beta/models/${encodeURIComponent(p.model)}:generateContent`, {
+  const root = p.baseURL.replace(/\/$/, "");
+  const deadline = Date.now() + 360_000;
+  let res = await fetch(`${root}/v1beta/interactions`, {
     method: "POST",
-    headers: {
-      Authorization: `Bearer ${p.apiKey}`,
-      "Content-Type": "application/json",
-    },
+    headers: geminiHeaders(p.apiKey),
     body: JSON.stringify({
-      contents: [{ role: "user", parts }],
-      generationConfig: { responseModalities: ["TEXT", "IMAGE"] },
+      model: p.model,
+      input,
+      response_format: {
+        type: "image",
+        mime_type: "image/jpeg",
+        aspect_ratio: parseImageAspect(aspect),
+        image_size: "1K",
+      },
+      generation_config: { thinking_level: "minimal" },
     }),
-    signal: AbortSignal.timeout(360_000),
+    signal: AbortSignal.timeout(Math.max(1_000, deadline - Date.now())),
   });
-  const json = (await res.json().catch(() => ({}))) as {
-    error?: { message?: string };
-    message?: string;
-  };
-  if (!res.ok) throw cloudHttpError(res.status, json.error?.message || json.message || `Nano Banana HTTP ${res.status}`);
-  const buf = walkInlineImage(json);
-  if (!buf) throw new Error("Nano Banana returned no image");
+  let json = (await res.json().catch(() => ({}))) as Record<string, unknown>;
+  if (!res.ok) throw cloudHttpError(res.status, interactionError(json) || `Nano Banana HTTP ${res.status}`);
+  let buf = imageFromInteraction(json);
+  const id = typeof json.id === "string" ? json.id : "";
+  let status = typeof json.status === "string" ? json.status : "";
+  while (!buf && id && /progress|pending|running|queued/i.test(status) && Date.now() < deadline) {
+    await new Promise((r) => setTimeout(r, 2_000));
+    res = await fetch(`${root}/v1beta/interactions/${encodeURIComponent(id)}`, {
+      headers: geminiHeaders(p.apiKey),
+      signal: AbortSignal.timeout(Math.max(1_000, deadline - Date.now())),
+    });
+    json = (await res.json().catch(() => ({}))) as Record<string, unknown>;
+    if (!res.ok) throw cloudHttpError(res.status, interactionError(json) || `Nano Banana HTTP ${res.status}`);
+    buf = imageFromInteraction(json);
+    status = typeof json.status === "string" ? json.status : "";
+    if (/fail|cancel|error/i.test(status)) break;
+  }
+  if (!buf) throw new Error(interactionError(json) || "Nano Banana returned no image");
   return buf;
 }
 
@@ -285,7 +341,7 @@ export async function cloudTxt2Img(engineId: string, prompt: string, reference?:
     if (isSeedreamEngine(engineId)) return seedreamStill(hit, prompt, refs, aspect, engineId, opts?.kind);
     if (engineId === "muse-image-1.0") return museStill(hit, prompt, refs, aspect, opts?.kind);
     if (engineId === "qwen-image-3.0") return qwenImage30Still(hit, prompt, refs, aspect, opts?.kind);
-    return nanoBananaStill(hit, prompt, refs, opts?.kind);
+    return nanoBananaStill(hit, prompt, refs, opts?.kind, aspect);
   });
 }
 

@@ -80,28 +80,23 @@ export function studioVideoPrompt(opts: {
   const product = (opts.product || "").trim();
   const aspect = (opts.aspect || "9:16").trim();
   const sec = Math.max(4, Math.min(15, opts.durationSec || 6));
-  const garment = product || "the locked garment";
   const scene = (opts.scene || "").trim();
-  const cam = scene ? `CAMERA: ${scene}.` : `CAMERA: locked-off static ${aspect}.`;
-  if (names.length > 1) {
-    return [
-      `${cam} ${sec}s UGC. ${names.length} women stay in frame the whole clip: ${names.join(", ")}.`,
-      `Each wears the exact ${garment}. Product readable. Do not drop anyone. Same faces as the still.`,
-      `0-2s group inhale, settle, look to camera.`,
-      `2-4s small weight shift / one hand on garment.`,
-      `4-${sec}s hold, micro-glance, settle.`,
-      `No walk-off, no new people, no outfit change, no watermark.`,
-    ].join(" ");
-  }
-  const who = names[0] || "the locked character";
+  const cam = scene ? `Camera: ${scene}.` : "Camera: hold the still. No sudden orbit.";
+  const people =
+    names.length > 1
+      ? `${names.length} people stay in frame the whole clip. Do not drop anyone.`
+      : "One person stays in frame the whole clip.";
   return [
-    `${cam} ${sec}s UGC of ${who} wearing the exact ${garment}. Same single person as the still.`,
-    `Do not add extra people. Do not change identity or skin tone. Product stays readable.`,
-    `0-2s FIRST FRAME sells the hook before anyone reads: product or action already in frame.`,
-    `2-4s slight head tilt or weight shift, hand rests on garment.`,
-    `4-${sec}s hold and settle.`,
-    `Natural editorial motion only. No walk-off, no new outfit, no watermark.`,
-  ].join(" ");
+    "The still is the first frame. Do not restate face, hair, wardrobe, or the room. This prompt is motion, camera, and time only.",
+    `${cam} ${sec}s, ${aspect}. ${people}`,
+    product ? "The product already in the still stays readable. Do not swap it." : "",
+    "0-2s settle and a small breath.",
+    product ? "2-4s one hand rests on the product already in frame." : "2-4s one small weight shift.",
+    `4-${sec}s hold.`,
+    "No walk-off, no new people, no outfit change, no watermark.",
+  ]
+    .filter(Boolean)
+    .join(" ");
 }
 
 export const IDENTITY_PLATE_PROMPT =

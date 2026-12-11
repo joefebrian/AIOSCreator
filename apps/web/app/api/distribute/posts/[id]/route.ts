@@ -1,4 +1,5 @@
 import { NextResponse } from "next/server";
+import { disclosureIssue } from "@/lib/affiliate-skill";
 import { deletePublication, getPublication, updatePublication, type Approval } from "@/lib/publications";
 import { publishNow } from "@/lib/social-publish";
 
@@ -10,6 +11,9 @@ export async function POST(req: Request, ctx: { params: Promise<{ id: string }> 
   const row = getPublication(id);
   if (!row) return NextResponse.json({ error: "not found" }, { status: 404 });
   const body = (await req.json().catch(() => ({}))) as { action?: string; approval?: Approval };
+  const approving = body.action === "approve" ? (body.approval || "approved") === "approved" : body.action === "publish" || body.action === "export";
+  const issue = approving ? disclosureIssue(row) : "";
+  if (issue) return NextResponse.json({ error: issue }, { status: 400 });
   if (body.action === "approve") {
     const next = updatePublication(id, { approval: body.approval || "approved" });
     return NextResponse.json(next);

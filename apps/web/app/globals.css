@@ -2,7 +2,9 @@
 
 :root {
   --navy: #070b1a;
-  --purple: #7c6cff;
+  --ink: #0b0f2b;
+  --muted: #4b5563;
+  --purple: #652dff;
   --cyan: #3b9eff;
   --violet: #c084fc;
   --lime: #a6ff1a;
@@ -10,6 +12,7 @@
   --line: #e6e8ee;
   --orange: #ff7a1a;
   --mint: #1ec98a;
+  --focus: #652dff;
 }
 
 html,
@@ -29,8 +32,19 @@ nextjs-portal {
 }
 
 :focus-visible {
-  outline: 2px solid var(--purple);
+  outline: 2px solid var(--focus);
   outline-offset: 2px;
+}
+
+/* #9CA3AF is about 2.5:1 on white. Body text and labels need 4.5:1. */
+body .text-\[\#9CA3AF\] {
+  color: var(--muted) !important;
+}
+
+.bg-\[\#0e1014\] .text-\[\#9CA3AF\],
+.bg-\[\#070B1A\] .text-\[\#9CA3AF\],
+.bg-\[\#12151c\] .text-\[\#9CA3AF\] {
+  color: #d1d5db !important;
 }
 
 body {

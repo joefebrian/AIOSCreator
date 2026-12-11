@@ -182,6 +182,23 @@ function imageFrom(json: HfStatus) {
   return downloadUrl(url);
 }
 
+/** Keeps the source clip's motion. The images replace the person. */
+export async function higgsfieldGenjutsuMotion(apiKey: string, videoPath: string, imagePaths: string[], prompt = "") {
+  if (!videoPath || !fs.existsSync(videoPath)) throw new Error("Genjutsu needs the reference video.");
+  const images = imagePaths.filter((file) => file && fs.existsSync(file)).slice(0, 8);
+  if (!images.length) throw new Error("Genjutsu needs a person photo.");
+  const video_url = await higgsfieldUpload(apiKey, videoPath);
+  const image_urls: string[] = [];
+  for (const file of images) image_urls.push(await higgsfieldUpload(apiKey, file));
+  const done = await higgsfieldSubmit(apiKey, "higgsfield/genjutsu/motion-transfer/v1.0", {
+    prompt: prompt.trim(),
+    video_url,
+    image_urls,
+    resolution: "720p",
+  });
+  return videoFrom(done);
+}
+
 export async function higgsfieldSeedanceI2V(p: CloudCreds, stillPath: string, prompt: string, seconds = 5) {
   const imageUrl = await higgsfieldUpload(p.apiKey, stillPath);
   const duration = Math.min(30, Math.max(4, Math.round(seconds || 5)));

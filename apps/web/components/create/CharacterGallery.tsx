@@ -1,6 +1,7 @@
 "use client";
 
 import { useEffect, useMemo, useState, type ReactNode } from "react";
+import { AFFILIATE_DISCLOSURE } from "@/lib/affiliate-skill";
 import { cn } from "@/lib/cn";
 import type { Character } from "@/lib/character-types";
 import { isProductMediaUrl } from "@/lib/media-kind";
@@ -128,6 +129,8 @@ export function CharacterGallery({
   const [accountId, setAccountId] = useState("");
   const [when, setWhen] = useState("");
   const [caption, setCaption] = useState("");
+  const [commercial, setCommercial] = useState(true);
+  const [disclosure, setDisclosure] = useState(AFFILIATE_DISCLOSURE);
   const [boards, setBoards] = useState<{ id: string; name: string }[]>([]);
   const [boardId, setBoardId] = useState("");
   const [boardsNote, setBoardsNote] = useState("");
@@ -257,6 +260,8 @@ export function CharacterGallery({
           mediaUrl,
           mediaType: video ? "video" : "image",
           caption: caption.trim(),
+          commercial,
+          disclosure: commercial ? disclosure.trim() : "",
           boardId: login.platform === "pinterest" && !video ? boardId : undefined,
           mode: publishMode(login.platform, login.hasToken, video),
           approval: approve ? "approved" : "pending",
@@ -631,12 +636,27 @@ export function CharacterGallery({
                         {captionBusy ? "Revamping…" : "Revamp script"}
                       </button>
                       <label className="flex items-center gap-2 text-[12px] text-[#374151]">
+                        <input type="checkbox" checked={commercial} onChange={(e) => setCommercial(e.target.checked)} />
+                        Affiliate post
+                      </label>
+                      {commercial ? (
+                        <label className="block text-[11px] font-semibold text-[#6B7280]">
+                          Disclosure
+                          <textarea
+                            value={disclosure}
+                            onChange={(e) => setDisclosure(e.target.value)}
+                            rows={2}
+                            className="mt-1 w-full resize-y rounded-lg border border-[#E5E7EB] px-2 py-1.5 text-[12px] font-normal text-[#111827]"
+                          />
+                        </label>
+                      ) : null}
+                      <label className="flex items-center gap-2 text-[12px] text-[#374151]">
                         <input type="checkbox" checked={approve} onChange={(e) => setApprove(e.target.checked)} />
                         Approve so it posts at that time
                       </label>
                       <button
                         type="button"
-                        disabled={!login || publishBusy || captionBusy || (login.platform === "pinterest" && preview.kind !== "video" && login.hasToken && !boardId)}
+                        disabled={!login || publishBusy || captionBusy || (approve && commercial && !disclosure.trim()) || (login.platform === "pinterest" && preview.kind !== "video" && login.hasToken && !boardId)}
                         onClick={() => void addToPublish()}
                         className="rounded-lg bg-[#111827] px-3 py-1.5 text-[12px] font-semibold text-white disabled:opacity-40"
                       >

@@ -4,6 +4,7 @@ import { createPublication, listPublications } from "@/lib/publications";
 import { getSocialAccount, listSocialAccounts, publicAccount } from "@/lib/social-accounts";
 import type { PublishMode, SocialPlatform } from "@/lib/social-accounts";
 import type { Approval, Privacy } from "@/lib/publications";
+import { disclosureIssue } from "@/lib/affiliate-skill";
 import { resolvePinterestBoard } from "@/lib/social-publish";
 
 export const runtime = "nodejs";
@@ -40,6 +41,7 @@ export async function POST(req: Request) {
     title?: string;
     tags?: string;
     categoryId?: string;
+    commercial?: boolean;
     disclosure?: string;
     mode?: PublishMode;
     privacy?: Privacy;
@@ -53,6 +55,10 @@ export async function POST(req: Request) {
   if (!ids.length) return NextResponse.json({ error: "pick an account" }, { status: 400 });
   const mediaUrl = (body.mediaUrl || "").trim();
   if (!mediaUrl) return NextResponse.json({ error: "mediaUrl required" }, { status: 400 });
+  const commercial = body.commercial === true;
+  const disclosure = (body.disclosure || "").trim();
+  const issue = disclosureIssue({ commercial, disclosure });
+  if ((body.approval || "pending") === "approved" && issue) return NextResponse.json({ error: issue }, { status: 400 });
   const mediaType = body.mediaType || (/\.mp4($|\?)/i.test(mediaUrl) ? "video" : "image");
   const scheduledAt = body.scheduledAt || undefined;
   const rows = [];
@@ -91,7 +97,8 @@ export async function POST(req: Request) {
         title: body.title,
         tags: body.tags,
         categoryId: body.categoryId,
-        disclosure: body.disclosure,
+        commercial,
+        disclosure,
         boardId,
         boardName,
         mode,

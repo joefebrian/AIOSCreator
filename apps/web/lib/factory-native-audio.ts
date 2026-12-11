@@ -25,6 +25,11 @@ export const CREATOR_SKIN = ["light skin", "light-medium skin", "medium skin", "
 
 export const CREATOR_WARDROBE = ["a plain light top", "a plain dark top", "a white t-shirt", "a black t-shirt"] as const;
 
+/** Stored values stay `20s` and `30s`. The label is the range the operator picks. */
+export function ageRangeLabel(age: CreatorLook["age"]) {
+  return age === "20s" ? "20–29 years" : "30–39 years";
+}
+
 export function parseCreatorLook(input: Partial<CreatorLook> | null | undefined): CreatorLook {
   const presentation = input?.presentation;
   const age = input?.age;
@@ -50,7 +55,7 @@ const COUNTRY_FACE: Record<string, string> = {
 /** Look plus the target market. The face is not locked to a plate and is not the source creator. */
 export function creatorLookSentence(look: CreatorLook, market?: string | null) {
   const country = COUNTRY_FACE[(market || "").toUpperCase()] || "";
-  return `One ${look.presentation} in their ${look.age}, ${look.hair}, ${look.skin}, wearing ${look.wardrobe}. ${country ? `${country}. ` : ""}The face is not locked to a reference photo and may vary between scenes. The clothes stay the same. This person is not the source creator.`;
+  return `One ${look.presentation}, age range ${ageRangeLabel(look.age)}, ${look.hair}, ${look.skin}, wearing ${look.wardrobe}. ${country ? `${country}. ` : ""}The face is not locked to a reference photo and may vary between scenes. The clothes stay the same. This person is not the source creator.`;
 }
 export type AudioStrategy = "NATIVE_AUDIO" | "EXTERNAL_TTS";
 

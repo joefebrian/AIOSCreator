@@ -84,7 +84,7 @@ const MODEL_LABEL: Record<string, string> = {
   "muse-image-1.0": "Muse Image 1.0",
   "qwen-image-3.0": "Qwen Image 3.0 Pro",
   "seedream-4-5": "Seedream 4.5",
-  "nano-banana": "Nano Banana",
+  "nano-banana": "Nano Banana 2.1",
   "seedance-2-5": "Seedance 2.5 I2V",
   "seedance-2-5-extend": "Seedance 2.5 Extend",
   "kling-3-0-std": "Kling 3.0 Standard I2V",
@@ -107,6 +107,7 @@ const PIPE_HINT: Record<string, string> = {
   wavespeed: "Listed, not wired yet.",
 
   dashscope: "Alibaba Singapore. Qwen LLM + Qwen Image 3.0 use compatible-mode. Wan 3.0 video is a separate key/host. Don't mix.",
+  gemini: "Google Gemini. Nano Banana 2.1. AI Studio key. Paid tier — free quota for this model is 0.",
 };
 
 function Field({ label, children }: { label: string; children: ReactNode }) {
@@ -578,7 +579,7 @@ export default function SettingsPage() {
             </div>
           </div>
           <p className="mt-2 text-[13px] leading-relaxed text-[#6B7280]">
-            Many keys per pipe. Router tries gratis → murah → paid. 401 marks dead. 429 skips 15 min.
+            Many keys per pipe. Router tries gratis → murah → paid. 401 marks dead. A credit or spending-limit reply leaves the key in place. 429 skips 15 min.
           </p>
 
           <div className="mt-4 flex flex-wrap gap-2">

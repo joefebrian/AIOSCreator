@@ -7,6 +7,7 @@ import { createPortal } from "react-dom";
 import { cn } from "@/lib/cn";
 import { IDENTITY_PLATE_PROMPT, studioImagePrompt, studioVideoPrompt } from "@/lib/character-prompts";
 import { stripI2vScreenplay } from "@/lib/prompt-compile";
+import { freezeStillPrompt, motionOnlyPrompt } from "@/lib/still-motion-split";
 import { pollJob } from "@/lib/http";
 import { IMAGE_ASPECTS, parseImageAspect } from "@/lib/image-aspect";
 import { thumbSrc } from "@/lib/media-url";
@@ -406,6 +407,7 @@ export function MediaNode({ id, data, selected }: NodeProps<StudioNode>) {
         if (refs.products.length > 1) {
           prompt = `${prompt}\nWear/hold every attached product in one shot: ${refs.products.map((p) => p!.label).join(", ")}. One person.`;
         }
+        prompt = freezeStillPrompt(prompt) || freezeStillPrompt(fallback, true);
         if (!prompt.trim()) throw new Error("Wire Character + Product, or type a prompt.");
         const referenceUrl = refs.character?.src || refs.image?.src || incomingImage(id, get, edges);
         const extraUrls = [
@@ -889,14 +891,19 @@ export function VideoGeneratorNode({ id, data, selected }: NodeProps<StudioNode>
   const [engines, setEngines] = useState<EngineOpt[]>([]);
   const duration = data.durationSec ?? 5;
   const sound = Boolean(data.sound);
-  const engineId =
+  const retiredLocal =
+    !data.engineId ||
     data.engineId === "ffmpeg-preview" ||
     data.engineId === "kling-3-0" ||
     data.engineId === "kling-2-6" ||
     data.engineId === "dreamactor-v2" ||
-    !data.engineId
-      ? "seedance-2-5"
-      : data.engineId;
+    data.engineId === "minimax-h3" ||
+    data.engineId === "wan-5b" ||
+    data.engineId === "ltx-2" ||
+    data.engineId === "hunyuan-1.5" ||
+    data.engineId === "wan-animate-2" ||
+    (data.engineId || "").startsWith("minimax-h3-");
+  const engineId = retiredLocal ? "seedance-2-5" : data.engineId || "seedance-2-5";
 
   useEffect(() => {
     fetch("/api/settings/engines")
@@ -910,11 +917,21 @@ export function VideoGeneratorNode({ id, data, selected }: NodeProps<StudioNode>
               e.id === "kling-3-0-std" ||
               e.id === "wan-3-0" ||
               e.id === "wan-3-0-std" ||
-              e.id === "grok-imagine-video" ||
-              e.id === "minimax-h3"),
+              e.id === "grok-imagine-video"),
         );
         setEngines(list);
-        if (!data.engineId || data.engineId === "kling-3-0" || data.engineId === "kling-2-6" || data.engineId === "dreamactor-v2") {
+        if (
+          !data.engineId ||
+          data.engineId === "kling-3-0" ||
+          data.engineId === "kling-2-6" ||
+          data.engineId === "dreamactor-v2" ||
+          data.engineId === "minimax-h3" ||
+          data.engineId === "wan-5b" ||
+          data.engineId === "ltx-2" ||
+          data.engineId === "hunyuan-1.5" ||
+          data.engineId === "wan-animate-2" ||
+          data.engineId.startsWith("minimax-h3-")
+        ) {
           setNodes((ns) =>
             ns.map((n) => (n.id === id ? { ...n, data: { ...n.data, engineId: "seedance-2-5" } } : n)),
           );
@@ -976,7 +993,8 @@ export function VideoGeneratorNode({ id, data, selected }: NodeProps<StudioNode>
         prompt = fallback;
         if (prompt) patchData({ body: prompt, aspect });
       }
-      if (cam && !/CAMERA:/i.test(prompt)) prompt = `${prompt}\nCAMERA: ${cam}. Keep that angle; no sudden orbit.`;
+      if (cam && !/CAMERA:/i.test(prompt)) prompt = `${prompt}\nCamera: ${cam}.`;
+      prompt = motionOnlyPrompt(prompt) || fallback;
       const res = await fetch("/api/jobs/motion", {
         method: "POST",
         headers: { "Content-Type": "application/json" },

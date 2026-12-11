@@ -1,7 +1,7 @@
 import type { Character, CharacterLook } from "./character-types";
 export { isMinorLook } from "./character-types";
 import { openRouterTidyClient, openRouterTidyConfig } from "./llm";
-import { moodPlaceFallback } from "./prompt-presets";
+import { BODY_PLATE_LINE, moodPlaceFallback } from "./prompt-presets";
 
 const EXPLICIT_HAIR_RESTYLE =
   /\b(restyle|change|cut|dye)\s+(her\s+|the\s+)?hair\b|\bgive her a (bob|pixie|buzz|undercut)\b|改发型|剪短发|换成短发|染发/i;
@@ -87,13 +87,13 @@ export function operatorWantsBareChest(prompt: string) {
 }
 
 export const UNDRESS_INSTRUCTION =
-  "WARDROBE: completely nude adult. No clothing of any kind. No tank top, no shirt, no shorts, no bra, no bikini, no underwear copied from the identity photo. Bare breasts with visible nipples and areolae, natural breast anatomy, uncensored, not covered, not blurred.";
+  "WARDROBE: completely nude adult. No clothing of any kind. No tank top, no shirt, no shorts, no bra, no bikini, no underwear copied from the identity photo. Bare breasts with visible nipples and areolae, a matched pair, same size and same height, nipples level, natural weight, uncensored, not covered, not blurred. Natural adult vulva, formed and close to the body, slim labia, not thick, not elongated, not protruding, not a smooth plastic mound. Short, fine, sparse pubic hair. Not shaved bald, not a thick bush, not a dense pad. Not a Barbie or Ken doll crotch, not airbrushed away, not cropped out of frame.";
 
 export const BARE_CHEST_INSTRUCTION =
   "CHEST: bare breasts with visible nipples and areolae, natural anatomy, uncensored. Not a Barbie doll chest, not featureless, not blurred, not pasties. Do not copy the identity-photo tank top or shorts onto the chest.";
 
 export const UNDRESS_NEGATIVE =
-  "clothes, clothing, shirt, tank top, camisole, romper, bodysuit, ribbed tank, crop top, sports bra, shorts, pants, jeans, bra, bikini, underwear, swimsuit, dress, towel, robe, lace, straps, censored, mosaic, pasties, nipple tape, covered nipples, featureless breasts, Barbie doll chest";
+  "clothes, clothing, shirt, tank top, camisole, romper, bodysuit, ribbed tank, crop top, sports bra, shorts, pants, jeans, bra, bikini, underwear, swimsuit, dress, towel, robe, lace, straps, censored, mosaic, pasties, nipple tape, covered nipples, featureless breasts, Barbie doll chest, asymmetric breasts, mismatched breasts, uneven breasts, one breast larger, uneven nipple height, featureless crotch, smooth crotch, barbie doll crotch, ken doll, plastic mound, missing vulva, airbrushed genitals, censored crotch, hairless crotch, shaved bald, thick pubic bush, thick labia, elongated labia, protruding vulva, bulky crotch, dense pubic pad";
 
 export const BARE_CHEST_NEGATIVE =
   "tank top, identity-photo shorts, censored, mosaic, pasties, nipple tape, covered nipples, featureless breasts, Barbie doll chest, blurred chest";
@@ -533,8 +533,41 @@ export function localEditFaceLock(engineId: string): string {
     "A wide lens does not enlarge or replace that face.",
     "Lipstick recolors this mouth. It does not draw a new mouth.",
     "Hands have five fingers.",
-    "Image 2, when present, is body proportions only.",
+    BODY_PLATE_LINE,
   ].join(" ");
+}
+
+const NUDE_FACE =
+  "Image 2 is the only face. Copy its eye shape, nose, jaw width, and cheek fullness. Ignore the face on Image 1. Expression follows the pose and only moves this mouth. Do not draw a different woman.";
+const NUDE_BODY =
+  "Image 1 is this body. Keep Image 1's shoulder width, bust, waist, hips, and thigh width. Do not enlarge the chest. Do not slim the waist or lengthen the legs. The head stays smaller than the ribcage and matches the shoulders.";
+
+/**
+ * Nude Qwen chat. Image 1 is the full-body plate with its face blurred.
+ * Image 2 is the only face. Head size follows the body.
+ */
+export function nudeProportionPrompt(prompt: string, scaledFromBody: boolean): string {
+  const bodyLine = `${NUDE_BODY} ${NUDE_FACE}`;
+  const stripped = prompt
+    .replace(
+      /Image 1 is this exact face\. Copy eyes, nose, jaw, cheeks, mouth, freckles, and skin\. A wide lens does not enlarge or replace that face\./,
+      `${NUDE_FACE} Do not copy Image 2's head size. A portrait crop does not make the head bigger than the body.`,
+    )
+    .replace(/\s*Image 2, when present, is body proportions only\./g, "")
+    .split(BODY_PLATE_LINE)
+    .join(" ")
+    .replace(
+      /Image 1 is the tall frame only\. Image 2 is this face\. Keep Image 2's eyes, nose, jaw, and cheeks\./,
+      bodyLine,
+    )
+    .replace(
+      /Image 1 is body scale only\. Image 2 is this face\. Keep Image 2's eyes, nose, jaw, and cheeks\. The head stays smaller than the ribcage and matches the shoulders\./,
+      bodyLine,
+    );
+  const lead = scaledFromBody
+    ? `${NUDE_FACE} ${NUDE_BODY} Do not copy Image 1's clothes, pose, or studio. Do not copy Image 2's head size.`
+    : `${NUDE_FACE} Do not copy Image 1's clothes, pose, or head size. ${NUDE_BODY}`;
+  return `${lead}\n${stripped}`;
 }
 
 /** Muse and Grok try-on. Image 1 is the headshot. The chat lock must not call Image 2 a body plate. */

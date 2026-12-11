@@ -42,8 +42,8 @@ export type Job = {
   progress?: string;
   characterId?: string;
   productId?: string;
-  /** studio = AI Studio graph GEN. workspace = character tools. ugc-factory = Factory only. */
-  source?: "studio" | "workspace" | "ugc-factory" | "ugc-fashion" | "motion";
+  /** studio = AI Studio graph GEN. workspace = character tools. ugc-factory = Factory only. freestyle = Create Video. */
+  source?: "studio" | "workspace" | "ugc-factory" | "ugc-fashion" | "motion" | "freestyle";
   /** generated_video is a provider clip. listing_still is the catalog photo, not a generated shot. */
   sourceKind?: "generated_video" | "generated_still" | "listing_still" | "uploaded";
   nodeId?: string;
@@ -69,25 +69,66 @@ export type Job = {
 
 type Db = { jobs: Job[] };
 
+let jobCache: { mtimeMs: number; size: number; db: Db } | null = null;
+
 function readDb(): Db {
   ensureDataDirs();
   const file = jobsFile();
-  if (!fs.existsSync(file)) return { jobs: [] };
+  if (!fs.existsSync(file)) {
+    jobCache = null;
+    return { jobs: [] };
+  }
+  const stat = fs.statSync(file);
+  if (jobCache && jobCache.mtimeMs === stat.mtimeMs && jobCache.size === stat.size) return jobCache.db;
   try {
-    return JSON.parse(fs.readFileSync(file, "utf8")) as Db;
+    const db = JSON.parse(fs.readFileSync(file, "utf8")) as Db;
+    if (!Array.isArray(db.jobs)) return { jobs: [] };
+    jobCache = { mtimeMs: stat.mtimeMs, size: stat.size, db };
+    return db;
   } catch {
     return { jobs: [] };
   }
 }
 
 function writeDb(db: Db) {
-  fs.writeFileSync(jobsFile(), JSON.stringify(db, null, 2), "utf8");
+  const file = jobsFile();
+  fs.writeFileSync(file, JSON.stringify(db, null, 2), "utf8");
+  const stat = fs.statSync(file);
+  jobCache = { mtimeMs: stat.mtimeMs, size: stat.size, db };
 }
 
 export function listJobs(): Job[] {
   return readDb()
     .jobs.slice()
     .sort((a, b) => b.createdAt.localeCompare(a.createdAt));
+}
+
+export type OpenJob = {
+  id: string;
+  status: JobStatus;
+  kind: Job["kind"];
+  createdAt: string;
+  provider?: string;
+  model?: string;
+  characterId?: string;
+};
+
+/** Running and queued only. No sort, no prompt body. The header poll uses this. */
+export function listOpenJobs(): OpenJob[] {
+  const out: OpenJob[] = [];
+  for (const job of readDb().jobs) {
+    if (job.status !== "running" && job.status !== "queued") continue;
+    out.push({
+      id: job.id,
+      status: job.status,
+      kind: job.kind,
+      createdAt: job.createdAt,
+      provider: job.provider,
+      model: job.model,
+      characterId: job.characterId,
+    });
+  }
+  return out;
 }
 
 export function getJob(id: string): Job | undefined {
@@ -146,9 +187,9 @@ export function saveScriptMarkdown(id: string, body: string) {
   return file;
 }
 
-export function liveModules(): ModuleId[] {
+export function liveModules(jobs?: Job[]): ModuleId[] {
   const live = new Set<ModuleId>();
-  for (const job of listJobs()) {
+  for (const job of jobs || listJobs()) {
     if (job.status === "completed") live.add(job.module);
   }
   if (listResearchExtracts().length) live.add("research");

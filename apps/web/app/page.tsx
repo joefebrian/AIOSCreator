@@ -75,7 +75,7 @@ export default function HomePage() {
                 <Pill tone={job.status === "completed" ? "ready" : job.status === "failed" ? "off" : "warn"}>
                   {job.status}
                 </Pill>
-                <span className="truncate">{job.script?.title || job.input}</span>
+                <span className="truncate">{jobLine(job)}</span>
               </span>
               <span className="shrink-0 text-[11px] text-[#9CA3AF]">{job.kind}</span>
             </li>
@@ -84,6 +84,11 @@ export default function HomePage() {
       )}
     </Page>
   );
+}
+
+function jobLine(job: { script?: { title?: string }; input?: string; kind: string }) {
+  const raw = (job.script?.title || job.input || job.kind).replace(/\s+/g, " ").trim();
+  return raw.length > 90 ? `${raw.slice(0, 87)}…` : raw;
 }
 
 function StartCard({

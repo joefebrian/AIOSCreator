@@ -77,6 +77,7 @@ export const PRESET_CATEGORIES: PresetCategory[] = [
         label: "Medium close-up",
         plate: "headshot",
         prompt: "Headshot plate. Medium close-up. Head through the chest. Vertical frame.",
+        preview: "/api/media/presets/camera-mcu.png",
       },
     ],
   },
@@ -728,6 +729,228 @@ export const PRESET_CATEGORIES: PresetCategory[] = [
         negative: "fully made hotel turndown, suit, tie, catalog smile, Barbie doll chest, featureless breasts",
         preview: "/api/media/presets/adult-implied-sheet.png",
       },
+      {
+        id: "mirror-spread",
+        label: "Mirror spread",
+        prompt: `nude adult, kneeling wide in front of a bedroom mirror, two fingers on her vulva, fine short pubic hair, natural anatomy, uncensored, not a smooth doll crotch. Warm lamp. One woman. ${SKIN}`,
+        negative: "clothes, mosaic, censored bar, smooth crotch, barbie doll crotch, second person",
+      },
+      {
+        id: "bed-ride",
+        label: "Bed ride",
+        prompt: `nude adult straddling on a bed, hips forward, a partner's torso under her, the partner's head and face out of frame, no second face. Fine short pubic hair, natural vulva, uncensored. One lamp. ${SKIN}`,
+        negative: "clothes, second face, mosaic, smooth crotch, barbie doll crotch",
+      },
+      {
+        id: "all-fours",
+        label: "All fours",
+        prompt: `nude adult on all fours on a bed, looking back, one hand between her thighs, vulva visible, fine short pubic hair, uncensored, not a smooth doll crotch. Afternoon window. One woman. ${SKIN}`,
+        negative: "clothes, mosaic, smooth crotch, extra people",
+      },
+      {
+        id: "chair-open",
+        label: "Chair open",
+        prompt: `nude adult sitting in a wooden chair, knees apart, fingers on her vulva, fine short pubic hair, uncensored, not a smooth doll crotch. Daylight from one window. One woman. ${SKIN}`,
+        negative: "clothes, mosaic, smooth crotch, extra people",
+      },
+      {
+        id: "counter-edge",
+        label: "Counter edge",
+        prompt: `nude adult sitting on a kitchen counter, knees apart, one hand between her thighs, fine short pubic hair, uncensored, not a smooth doll crotch. Morning window. One woman. ${SKIN}`,
+        negative: "clothes, mosaic, smooth crotch, readable labels",
+      },
+      {
+        id: "shower-tile",
+        label: "Shower tile",
+        prompt: `nude adult in a shower, back on the tile, one knee up, wet skin, hand between her thighs, fine pubic hair still visible, uncensored, not a smooth doll crotch. One woman. ${SKIN}`,
+        negative: "towel, clothes, mosaic, smooth crotch, extra people",
+      },
+      {
+        id: "oral-up",
+        label: "Oral up",
+        prompt: `nude adult kneeling, looking up, mouth open, a second adult beside her, their face turned away or in the background. Uncensored. Dim lamp. ${SKIN}`,
+        negative: "clothes, mosaic",
+      },
+      {
+        id: "bent-over",
+        label: "Bent over",
+        prompt: `nude adult folded over the edge of a bed, a partner can stand behind her. Fine short pubic hair, vulva visible, uncensored. ${SKIN}`,
+        negative: "clothes, mosaic, smooth crotch",
+      },
+      {
+        id: "pillow-hump",
+        label: "Pillow hump",
+        prompt: `nude adult on her side, a pillow between her thighs, one hand on her vulva, fine short pubic hair, uncensored, not a smooth doll crotch. Dim morning. One woman. ${SKIN}`,
+        negative: "clothes, mosaic, smooth crotch, extra people",
+      },
+      {
+        id: "window-leg",
+        label: "Window leg",
+        prompt: `nude adult at a night window, one foot on the sill, city light on her body, one hand on her vulva, fine short pubic hair, uncensored, not a smooth doll crotch. One woman. No readable signs. ${SKIN}`,
+        negative: "clothes, mosaic, smooth crotch, extra people, readable signs",
+      },
+      {
+        id: "bdsm-collar",
+        label: "BDSM collar",
+        prompt: `adult woman kneeling, leather collar, wrist cuffs with a short chain, black harness, direct gaze, no smile. Dark room. One woman. ${SKIN}`,
+        negative: "street clothes, smile, extra people, readable text",
+      },
+      {
+        id: "femdom-heel",
+        label: "Femdom heel",
+        prompt: `adult woman in a black dress, long gloves, and heels, seated above the lens, a partner's hands on the floor, the partner's head and face out of frame. One face only. ${SKIN}`,
+        negative: "second face, smile, extra people",
+      },
+      {
+        id: "findom-tribute",
+        label: "Findom tribute",
+        prompt: `adult woman in a buttoned silk blouse, chin on one hand, a blank envelope and a face-down phone on the desk. Calm. No readable text, no numbers, no logos. ${SKIN}`,
+        negative: "readable text, logos, numbers, nudity, extra people",
+      },
+      {
+        id: "joi-point",
+        label: "JOI",
+        prompt: `adult woman in black lace lingerie on a bed, one index finger pointed at the lens, mouth open mid-sentence, direct gaze. One woman. No readable text. ${SKIN}`,
+        negative: "extra people, readable text, street clothes",
+      },
+      {
+        id: "body-worship",
+        label: "Body worship",
+        prompt: `nude adult standing, a partner's hands on her hips, she looks down, the partner's head and face out of frame, fine short pubic hair, uncensored. No second face. ${SKIN}`,
+        negative: "second face, clothes, mosaic, smooth crotch",
+      },
+      {
+        id: "latex-shine",
+        label: "Latex",
+        prompt: `adult woman in a glossy black latex mini dress, one palm on a mirror, hard rim light, specular shine. One woman. ${SKIN}`,
+        negative: "matte cotton, torn latex, extra people, readable text",
+      },
+      {
+        id: "gfe-morning",
+        label: "GFE morning",
+        prompt: `adult woman sitting up in bed in an oversized t-shirt, both thumbs on a phone, a small morning smile, soft window light, a mug. One woman. No readable text. ${SKIN}`,
+        negative: "glamour pose, lingerie, extra people, readable text",
+      },
+      {
+        id: "art-bronze",
+        label: "Bronze plinth",
+        prompt: `nude adult standing on a low stone plinth, weight on one leg, one museum spotlight from the upper left, the other side of her body in black. Contact shadow under her feet. Fine short pubic hair, uncensored. One woman. ${SKIN}`,
+        negative: "clothes, mosaic, cyclorama, extra people",
+      },
+      {
+        id: "art-blinds",
+        label: "Blind stripes",
+        prompt: `nude adult in profile at a window, venetian blind stripes across her chest and thigh, daylight only. Contact shadow at the sill. Fine short pubic hair, uncensored. One woman. ${SKIN}`,
+        negative: "clothes, mosaic, even studio light, extra people",
+      },
+      {
+        id: "art-bath",
+        label: "Stone bath",
+        prompt: `nude adult reclining in an empty stone bath, skylight on her forehead and knees, contact shadow under her back. Fine short pubic hair, uncensored. One woman. ${SKIN}`,
+        negative: "clothes, mosaic, bubbles, extra people",
+      },
+      {
+        id: "art-red-wall",
+        label: "Red wall",
+        prompt: `nude adult seated on the floor against a deep red wall, one knee up, one warm spot from camera-left, contact shadow behind her shoulders. Fine short pubic hair, uncensored. One woman. ${SKIN}`,
+        negative: "clothes, mosaic, white studio, extra people",
+      },
+      {
+        id: "art-linen",
+        label: "Slipped linen",
+        prompt: `nude adult seated on a bed edge, a linen sheet slipping off one hip and not covering her chest, north window, contact shadow under her thigh. Fine short pubic hair, uncensored. One woman. ${SKIN}`,
+        negative: "clothes, mosaic, extra people",
+      },
+      {
+        id: "art-rain",
+        label: "Rain glass",
+        prompt: `nude adult standing at a rain-streaked window, palm on the glass, street light on her skin, the room behind her dark, contact shadow at the palm. Fine short pubic hair, uncensored. One woman. No readable signs. ${SKIN}`,
+        negative: "clothes, mosaic, readable signs, extra people",
+      },
+      {
+        id: "art-pool",
+        label: "Pool edge",
+        prompt: `nude adult sitting on a pool edge at night, feet in the water, cyan light from under the water, contact shadow on the stone. Fine short pubic hair, uncensored. One woman. ${SKIN}`,
+        negative: "clothes, mosaic, swimsuit, extra people",
+      },
+      {
+        id: "art-stair",
+        label: "Stair light",
+        prompt: `nude adult seated on a wooden stair, one hand taking her weight on the step, one hard light from the landing, contact shadow under her. Fine short pubic hair, uncensored. One woman. ${SKIN}`,
+        negative: "clothes, mosaic, white studio, extra people",
+      },
+      {
+        id: "art-greenhouse",
+        label: "Greenhouse",
+        prompt: `nude adult standing among greenhouse leaves, dappled daylight on her shoulder and thigh, contact shadow under her feet. Fine short pubic hair, uncensored. One woman. ${SKIN}`,
+        negative: "clothes, mosaic, bare studio, extra people",
+      },
+      {
+        id: "art-piano",
+        label: "Piano bench",
+        prompt: `nude adult seated sideways on a piano bench, one lamp on the closed piano, contact shadow on the bench. Fine short pubic hair, uncensored. One woman. No readable notes. ${SKIN}`,
+        negative: "clothes, mosaic, readable notes, extra people",
+      },
+      {
+        id: "art-rock",
+        label: "Sea rock",
+        prompt: `nude adult seated on a dark rock by a grey sea, overcast light, a little rim from the water, contact shadow on the rock. Fine short pubic hair, uncensored. One woman. ${SKIN}`,
+        negative: "clothes, mosaic, swimsuit, extra people",
+      },
+      {
+        id: "art-sand",
+        label: "Black sand",
+        prompt: `nude adult lying on her side on black sand, low sun rim on the hip, front in open shade, contact shadow in the sand. Fine short pubic hair, uncensored. One woman. ${SKIN}`,
+        negative: "clothes, mosaic, towel, extra people",
+      },
+      {
+        id: "art-doorway",
+        label: "Doorway dust",
+        prompt: `nude adult standing in a doorway, both arms up on the frame, dust in a morning beam across her stomach, contact shadow on the threshold. Fine short pubic hair, uncensored. One woman. ${SKIN}`,
+        negative: "clothes, mosaic, seamless studio, extra people",
+      },
+      {
+        id: "art-reading",
+        label: "Lamp and book",
+        prompt: `nude adult curled on a sofa reading a book with blank pages, one lamp on her hands and cheek, contact shadow on the cushion. Fine short pubic hair, uncensored. One woman. No readable text. ${SKIN}`,
+        negative: "clothes, mosaic, readable text, extra people",
+      },
+      {
+        id: "art-back",
+        label: "Back and chain",
+        prompt: `nude adult with her back to the lens, one eye turned, a thin gold chain, soft light along the spine, contact shadow under her heels. One woman. ${SKIN}`,
+        negative: "clothes, mosaic, extra people",
+      },
+      {
+        id: "art-curl",
+        label: "Floor curl",
+        prompt: `nude adult curled on a wood floor, looking up, soft north window, contact shadow under her hip and knees. Fine short pubic hair, uncensored. One woman. ${SKIN}`,
+        negative: "clothes, mosaic, extra people",
+      },
+      {
+        id: "art-candle",
+        label: "Candle profile",
+        prompt: `nude adult in profile, a single candle lighting her cheek and chest, the room black, contact shadow under her hand. Fine short pubic hair, uncensored. One woman. ${SKIN}`,
+        negative: "clothes, mosaic, a second lamp, extra people",
+      },
+      {
+        id: "art-clay",
+        label: "Clay studio",
+        prompt: `nude adult seated on a stool in a pottery studio, dried clay on her fingers, north window, contact shadow under the stool. Fine short pubic hair, uncensored. One woman. No apron. ${SKIN}`,
+        negative: "clothes, mosaic, apron, readable brands, extra people",
+      },
+      {
+        id: "art-stretch",
+        label: "Morning stretch",
+        prompt: `nude adult kneeling in a long stretch on a wood floor, morning window on her back, one eye turned toward the side, contact shadow under her knees. Fine short pubic hair, uncensored. One woman. ${SKIN}`,
+        negative: "clothes, mosaic, logo, extra people",
+      },
+      {
+        id: "art-gallery",
+        label: "Gallery spot",
+        prompt: `nude adult standing beside a blank canvas, one gallery spotlight on her and the canvas together, contact shadow on the concrete. Fine short pubic hair, uncensored. One woman. No picture on the canvas. ${SKIN}`,
+        negative: "clothes, mosaic, readable text, extra people",
+      },
     ],
   },
 ];
@@ -735,6 +958,16 @@ export const PRESET_CATEGORIES: PresetCategory[] = [
 for (const cat of PRESET_CATEGORIES) {
   for (const opt of cat.options) {
     if (!opt.preview) opt.preview = `/api/media/presets/${cat.id}-${opt.id}.png`;
+  }
+}
+
+const IN_ROOM =
+  "She is inside that place. Its light falls on her skin, and a contact shadow sits where her body meets the surface. Not a studio cutout.";
+for (const cat of PRESET_CATEGORIES) {
+  if (cat.id !== "adult") continue;
+  for (const opt of cat.options) {
+    if (/contact shadow/i.test(opt.prompt)) continue;
+    opt.prompt = `${opt.prompt} ${IN_ROOM}`;
   }
 }
 
@@ -787,7 +1020,7 @@ export function subjectPlate(optionId: string): "headshot" | "three_quarter" | "
 export function plateFromSubjectBlock(text: string): "headshot" | "three_quarter" | "full" | undefined {
   const t = text.toLowerCase();
   if (/\bheadshot\b|shoulders and face|chest-up|medium close-up|bust/.test(t)) return "headshot";
-  if (/\b3\s*\/\s*4\b|three-quarter|waist-up|waist to the knees|knee-up|head to the knees/.test(t)) return "three_quarter";
+  if (/\b3\s*\/\s*4\b|three-quarter|waist-up|thigh-up|waist to the knees|knee-up|head to the knees|head to the thighs/.test(t)) return "three_quarter";
   if (/\bfull body\b|head to feet/.test(t)) return "full";
   return undefined;
 }
@@ -910,6 +1143,53 @@ function dropLooseIdentity(text: string) {
     .trim();
 }
 
+/** A re-paste of a finished generate prompt. The lock is added again at compile. */
+function stripKnownLock(raw: string): string {
+  return raw
+    .replace(/Image 1 is this exact face\.[\s\S]*?Image 2, when present, is body proportions only\.?\s*/gi, "")
+    .replace(/Image 1 is this exact face\.[\s\S]*?Do not lengthen the legs\.\s*/gi, "")
+    .replace(/Image 1\s*\/\s*<image1>\s*is the FACE \+ HAIR lock[\s\S]*?not beauty-app body\.?\s*/gi, "")
+    .replace(/Use this character only\.\s*Face stays the plate[\s\S]*?Body and skin stay the plate\s*\([^)]*\)\.?\s*/gi, "");
+}
+
+function withoutIdentityBait(clause: string): string {
+  return tidyLoose(
+    clause
+      .replace(/\bearly\s+\d0s\b(?:[^,]{0,80}?\b(?:celebrity|woman|girl|model)\b)?/gi, "")
+      .replace(/\b(?:beautiful|gorgeous)\s+internet\s+celebrity\b/gi, "")
+      .replace(/\bnaturally attractive and elegant\b/gi, "")
+      .replace(/\beffortlessly attractive\b/gi, "")
+      .replace(/\bsubtle sensuality without explicit exposure\b/gi, "")
+      .replace(
+        /\b(?:chinese|korean|japanese|thai|indonesian|caucasian|east asian)\s+(?:beautiful\s+)?(?:internet\s+)?(?:celebrity|woman|girl|model)\b/gi,
+        "",
+      ),
+  );
+}
+
+/** Bangs stay as styling. A new length or color does not. */
+function pullHairLength(clause: string): { rest: string; bangs: string } {
+  const bangs: string[] = [];
+  let rest = clause.replace(/\b((?:soft|blunt|wispy|heavy|see-through|full)\s+bangs|bangs)\b/gi, (hit) => {
+    bangs.push(hit);
+    return " ";
+  });
+  rest = rest.replace(
+    /\b(?:long|short|medium(?:-|\s)?length|shoulder-length|wavy|straight|curly|black|dark|blonde|brown)\s+(?:(?:long|short|wavy|straight|curly|black|dark|blonde|brown)\s+){0,4}hair\b(?:\s+with\s+[^,.]{0,48})?/gi,
+    " ",
+  );
+  return { rest: tidyLoose(rest), bangs: bangs[0] || "" };
+}
+
+function calmOutfitShape(text: string): string {
+  return tidyLoose(
+    text.replace(
+      /\bemphasiz(?:e|ing)\s+(?:the\s+)?(?:waistline|waist) and body proportions?\b/gi,
+      "the plate's waist and proportions stay",
+    ),
+  );
+}
+
 function tidyLoose(text: string) {
   return text
     .replace(/\s+/g, " ")
@@ -949,11 +1229,7 @@ function looseOwner(clause: string): LooseId | null {
   return null;
 }
 
-/** Prose with no kerangka headings, sorted into the eight blocks. Null when it is one note, or it already has headings. */
-export function arrangeLooseKerangka(raw: string): Record<string, string> | null {
-  if (/\[[^\]]{3,80}\]/.test(raw || "")) return null;
-  const text = dropLooseIdentity(scrubOutside(raw || ""));
-  if (text.length < 80) return null;
+function bucketPusher() {
   const buckets: Record<string, string[]> = {};
   const push = (id: string, phrase: string) => {
     const clean = tidyLoose(phrase);
@@ -962,6 +1238,134 @@ export function arrangeLooseKerangka(raw: string): Record<string, string> | null
     if (list.some((item) => item.toLowerCase() === clean.toLowerCase())) return;
     list.push(clean);
   };
+  return { buckets, push };
+}
+
+function asLooseBlock(text: string): string {
+  const joined = clipOutside(text);
+  if (!joined) return "";
+  return /[.!?]$/.test(joined) ? joined : `${joined}.`;
+}
+
+function blocksFromBuckets(buckets: Record<string, string[]>): Record<string, string> | null {
+  const blocks: Record<string, string> = {};
+  for (const [id, parts] of Object.entries(buckets)) {
+    const joined = asLooseBlock(parts.join(". "));
+    if (joined) blocks[id] = joined;
+  }
+  if (blocks.hair && !/same length|not a cut|styling only/i.test(blocks.hair)) {
+    const styled = asLooseBlock(`${blocks.hair} Styling only, same length and color, not a cut.`);
+    if (styled) blocks.hair = styled;
+  }
+  const filled = ["pose", "outfit", "hair", "light", "texture", "film", "background"].filter((id) => blocks[id]).length;
+  if (filled < 3) return null;
+  if (subjectUnset(blocks.subject)) {
+    const inferred = inferCropSubject(`${blocks.pose || ""} ${blocks.film || ""}`);
+    if (inferred) blocks.subject = inferred;
+  }
+  return blocks;
+}
+
+/** "pose:" / "outfit:" sheets have no periods, so the sentence splitter cannot fill three blocks. */
+function arrangeLabeledSheet(text: string): Record<string, string> | null {
+  const re =
+    /\b(outfit|clothing|clothes|wardrobe|attire|expression|pose|background|setting|location|scene|lighting|light|style|mood|camera|quality|aspect|place)\s*:/gi;
+  const hits: { label: string; at: number; end: number }[] = [];
+  let match: RegExpExecArray | null;
+  while ((match = re.exec(text))) {
+    hits.push({ label: match[1]!.toLowerCase(), at: match.index, end: match.index + match[0].length });
+  }
+  if (hits.length < 3) return null;
+  const { buckets, push } = bucketPusher();
+  const routePiece = (piece: string) => {
+    const hair = pullHairLength(withoutIdentityBait(piece));
+    if (hair.bangs) push("hair", hair.bangs);
+    const bit = hair.rest;
+    if (bit.length < 3) return;
+    if (/\b(grain|light leaks?|ricoh|leica|contax|negative film|analog|\d+\s*mm|handheld|depth of field|eye-level|low angle|medium shot|waist-up|thigh-up|close-up)\b/i.test(bit)) {
+      push("film", bit);
+      return;
+    }
+    if (/\b(gaze|smile|expression|looking|natural movement)\b/i.test(bit)) {
+      push("pose", bit);
+      return;
+    }
+    if (/\b(skin texture|pores|peach fuzz|color tones?|color fade|low contrast|vintage|nostalgic|imperfection|glow)\b/i.test(bit)) {
+      push("texture", bit);
+    }
+  };
+  for (const piece of text.slice(0, hits[0]!.at).split(/,\s*|\n+/)) routePiece(piece);
+  for (let i = 0; i < hits.length; i++) {
+    const hit = hits[i]!;
+    const end = i + 1 < hits.length ? hits[i + 1]!.at : text.length;
+    const body = tidyLoose(text.slice(hit.end, end));
+    if (body.length < 3) continue;
+    const id = sheetBlockId(hit.label);
+    if (id === "style") {
+      for (const piece of body.split(/,\s*/)) routePiece(piece);
+      continue;
+    }
+    if (id === "outfit") {
+      push("outfit", calmOutfitShape(body));
+      continue;
+    }
+    if (id === "texture") {
+      push("texture", withoutIdentityBait(body));
+      continue;
+    }
+    if (id === "film" && /^\d+\s*:\s*\d+$/.test(body)) {
+      push("film", `vertical ${body}`);
+      continue;
+    }
+    push(id, body);
+  }
+  if (buckets.light?.length && buckets.background?.length) {
+    buckets.background = buckets.background
+      .map((part) => tidyLoose(part.replace(/\bat golden hour\b/gi, "").replace(/\bwarm sunlight\b/gi, "").replace(/\bsoft shadows\b/gi, "")))
+      .filter((part) => part.length > 3);
+  }
+  return blocksFromBuckets(buckets);
+}
+
+function sheetBlockId(label: string): LooseId | "style" {
+  switch (label) {
+    case "outfit":
+    case "clothing":
+    case "clothes":
+    case "wardrobe":
+    case "attire":
+      return "outfit";
+    case "pose":
+    case "expression":
+      return "pose";
+    case "scene":
+    case "background":
+    case "setting":
+    case "location":
+    case "place":
+      return "background";
+    case "lighting":
+    case "light":
+      return "light";
+    case "camera":
+    case "aspect":
+      return "film";
+    case "mood":
+    case "quality":
+      return "texture";
+    default:
+      return "style";
+  }
+}
+
+/** Prose with no kerangka headings, sorted into the eight blocks. Null when it is one note, or it already has headings. */
+export function arrangeLooseKerangka(raw: string): Record<string, string> | null {
+  if (/\[[^\]]{3,80}\]/.test(raw || "")) return null;
+  const text = dropLooseIdentity(scrubOutside(stripKnownLock(raw || "")));
+  if (text.length < 80) return null;
+  const labeled = arrangeLabeledSheet(text);
+  if (labeled) return labeled;
+  const { buckets, push } = bucketPusher();
   const sentences = text.split(/(?<=[.!?])\s+|\n+/).map((s) => s.trim()).filter((s) => s.length > 2);
   for (const sentence of sentences) {
     let rest = sentence.replace(/[.]+$/g, "").trim();
@@ -998,15 +1402,7 @@ export function arrangeLooseKerangka(raw: string): Record<string, string> | null
     const extra = buckets.subject.filter((part) => !/^full seated figure$/i.test(part));
     buckets.subject = ["Full body plate, head to feet, shoes in frame.", ...extra];
   }
-  const blocks: Record<string, string> = {};
-  for (const [id, parts] of Object.entries(buckets)) {
-    const joined = clipOutside(parts.join(". "));
-    if (!joined) continue;
-    blocks[id] = /[.!?]$/.test(joined) ? joined : `${joined}.`;
-  }
-  const filled = ["pose", "outfit", "hair", "light", "texture", "film", "background"].filter((id) => blocks[id]).length;
-  if (filled < 3) return null;
-  return blocks;
+  return blocksFromBuckets(buckets);
 }
 
 export type LearnedOption = PresetOption & { categoryId: string; learned?: boolean; singleBlock?: boolean };
@@ -1539,11 +1935,14 @@ function inferCropSubject(cropSource: string): string | null {
   if (/\bfull[- ]body|head to feet\b/i.test(cropSource)) {
     return "Full body plate, head to feet, shoes in frame, a little space above the head.";
   }
-  if (/\bknee[-\s]?up\b|\bknee raised\b|\braised knee\b|\bknee[-\s]?shot\b|\bdown to the knees\b/i.test(cropSource)) {
+  if (/\bknee[-\s]?up\b|\bknees up\b|\bfrom the knees up\b|\bcowboy shot\b|\bknee raised\b|\braised knee\b|\bknee[-\s]?shot\b|\bdown to the knees\b/i.test(cropSource)) {
     return "3/4 plate, knee-up, head to the knees, feet out of frame. Image 2 is the full-body plate. Copy its waist, hip, and thigh width. Do not slim or lengthen the legs.";
   }
   if (/\bwaist-up|waist to the knees\b/i.test(cropSource)) {
     return "3/4 plate, waist-up, head to the waist, feet out of frame.";
+  }
+  if (/\bthigh[-\s]?up\b|\bhead to the thighs\b/i.test(cropSource)) {
+    return "3/4 plate, thigh-up, head to the thighs, feet out of frame. Image 2 is the full-body plate. Copy its waist, hip, and thigh width. Do not slim or lengthen the legs.";
   }
   if (/\bmedium[-\s]?shot\b/i.test(cropSource)) {
     return "3/4 plate, waist-up, head to the waist, feet out of frame.";
@@ -1552,6 +1951,29 @@ function inferCropSubject(cropSource: string): string | null {
     return "3/4 plate, knee-up, head to the knees, feet out of frame. Image 2 is the full-body plate. Copy its waist, hip, and thigh width. Do not slim or lengthen the legs.";
   }
   return null;
+}
+
+/** Widths from the character body plate. No image index, so chat, nude chat, and the eight blocks can share it. */
+export const BODY_PLATE_LINE =
+  "Copy the body plate's shoulder width, bust, waist, hips, and thigh width. Do not enlarge the chest. Do not slim the waist. Do not lengthen the legs.";
+
+/** A shoulders crop should not be pulled into a full figure. Wider crops keep the width lock. */
+function subjectIsHeadCrop(text: string): boolean {
+  const t = text.toLowerCase();
+  if (
+    /\b(full[-\s]?body|waist-up|waist to the knees|thigh-up|knee-up|head to the (?:knees|thighs|feet)|3\s*\/\s*4|three-quarter)\b/.test(
+      t,
+    )
+  ) {
+    return false;
+  }
+  return /\bheadshot\b|shoulders and face|chest-up|medium close-up|\bbust\b/.test(t);
+}
+
+/** Edit-image retouch. The photograph stays Image 1. This names the body-plate slot after any garment. */
+export function retouchBodyLine(imageIndex: number): string {
+  const n = imageIndex === 3 || imageIndex === 4 ? String(imageIndex) : "2";
+  return `Image ${n} is the body plate. Copy its shoulder width, bust, waist, hips, and thigh width. Do not enlarge the chest. Do not slim the waist. Do not lengthen the legs. Do not copy Image ${n}'s clothes, pose, studio, or face.`;
 }
 
 /** Loose chips, one per kerangka block. Always eight headings. Density is added here, not stored on the chip. Adult stays inside the outfit block. */
@@ -1583,6 +2005,7 @@ export function compilePresetKerangka(blocks: Record<string, string>, hair: stri
     length,
     "Skin tone stays the plate.",
     faceKeep,
+    subjectIsHeadCrop(subjectText) ? "" : BODY_PLATE_LINE,
     "If the pose turns or tilts the head, do that turn. Do not leave the face stuck on the headshot's straight-on angle.",
   ]
     .filter(Boolean)

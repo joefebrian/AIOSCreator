@@ -2,7 +2,6 @@ import { randomUUID } from "node:crypto";
 import fs from "node:fs";
 import { after, NextResponse } from "next/server";
 import {
-  BODY_LOCK_PROMPT,
   COMPLETE_SET_ENGINE,
   COMPLETE_SET_KEYS,
   COMPLETE_SET_PROMPTS,
@@ -27,15 +26,16 @@ import { addEdit, getCharacter, setSlot, updateCharacter } from "./characters";
 import { isCloudImageEngine } from "./cloud-image";
 import { imageEngine, listEngines } from "./engines";
 import { resolveRoute } from "./model-routes";
+import { ensurePlateOrder, missingPlateKeys } from "./plate-order";
 import { generateStill } from "./stills";
 import { compileCharacterPrompt, looksLikeNewPhotoshoot, withAvoidList } from "./prompt-compile";
 import { learnLookFromGenerate } from "./learn-looks";
-import { cropIdentityFace } from "./crop-face";
-import { BARE_CHEST_INSTRUCTION, BARE_CHEST_NEGATIVE, calmDriftFaceWording, characterLook, compileGenerateChatPrompt, compileKleinGeneratePrompt, compileLockedPrompt, compileQwen21GeneratePrompt, compileQwen21ScenePrompt, deriveLook, driftEngineFaceLock, driftTryOnPrompt, fillEmptyPlaceFromMood, fitSceneToCharacter, isMinorLook, localEditFaceLock, lookHairNegative, lookSkinNegative, operatorWantsBareChest, operatorWantsUndress, prepareOperatorPrompt, tryOnBaselineCrop, tryOnInPlace, UNDRESS_INSTRUCTION, UNDRESS_NEGATIVE, usesDriftTryOnFace } from "./look-lock";
+import { blurPlateFace, cropIdentityFace } from "./crop-face";
+import { BARE_CHEST_INSTRUCTION, BARE_CHEST_NEGATIVE, calmDriftFaceWording, characterLook, compileGenerateChatPrompt, compileKleinGeneratePrompt, compileLockedPrompt, compileQwen21GeneratePrompt, compileQwen21ScenePrompt, deriveLook, driftEngineFaceLock, driftTryOnPrompt, fillEmptyPlaceFromMood, fitSceneToCharacter, isMinorLook, localEditFaceLock, lookHairNegative, lookSkinNegative, nudeProportionPrompt, operatorWantsBareChest, operatorWantsUndress, prepareOperatorPrompt, tryOnBaselineCrop, tryOnInPlace, UNDRESS_INSTRUCTION, UNDRESS_NEGATIVE, usesDriftTryOnFace } from "./look-lock";
 
 import { characterGenerateRefs, characterStillRefs, framingFromPrompt, viggleBodyPlate, viggleGeneratePrompt } from "./still-refs";
-import { arrangeLooseKerangka, compilePresetKerangka, isAdultPresetPrompt, parseExternalKerangka, plateFromSubjectBlock, readPresetBlocks } from "./prompt-presets";
-import { compileShotPrompt, shotById, type ShotPlate } from "./shot-presets";
+import { arrangeLooseKerangka, compilePresetKerangka, isAdultPresetPrompt, parseExternalKerangka, plateFromSubjectBlock, readPresetBlocks, retouchBodyLine } from "./prompt-presets";
+import { compileShotPrompt, shotById, swapNudeShotPlates, type ShotPlate } from "./shot-presets";
 import { isProductTryOnEngine, isTryOnEngine, TRYON_PROMPT } from "./virtual-tryon";
 import { composeProductRefs, ffmpegStill4k } from "./motion";
 import { rememberProductUrls } from "./product-assets";
@@ -128,24 +128,18 @@ function collectExtraUrls(body: { extraUrl?: unknown; extraUrls?: unknown }): st
 async function fillBodyIfMissing(id: string) {
   const row = getCharacter(id);
   if (!row?.identityUrl) return;
-  const front = row.slots.find((s) => s.key === "front");
-  if (front?.url && fs.existsSync(mediaUrlToPath(front.url))) return;
-  const face = mediaUrlToPath(row.identityUrl);
-  if (!fs.existsSync(face)) return;
-  const dest = characterSlotFile(id, "front", "png");
-  const mediaUrl = characterSlotUrl(id, "front", "png");
-  const engineId = COMPLETE_SET_ENGINE;
-  const job = startJob(BODY_LOCK_PROMPT, engineId, id);
-  setSlot(id, "front", { jobId: job.id, prompt: BODY_LOCK_PROMPT });
+  if (!fs.existsSync(mediaUrlToPath(row.identityUrl))) return;
+  if (!missingPlateKeys(id).length) return;
+  const job = startJob("plates headshot · 3/4 · full body", COMPLETE_SET_ENGINE, id);
   try {
-    const { buffer } = await generateStill(BODY_LOCK_PROMPT, { face }, engineId, {
-      kind: "restyle",
-      width: 768,
-      height: 1280,
+    await ensurePlateOrder(id, job.id);
+    const front = getCharacter(id)?.slots.find((s) => s.key === "front");
+    updateJob(job.id, {
+      status: "completed",
+      mediaUrl: front?.url || undefined,
+      mediaPath: front?.url ? mediaUrlToPath(front.url) : undefined,
+      characterId: id,
     });
-    fs.writeFileSync(dest, buffer);
-    updateJob(job.id, { status: "completed", mediaPath: dest, mediaUrl, characterId: id });
-    setSlot(id, "front", { url: mediaUrl, jobId: job.id, prompt: BODY_LOCK_PROMPT, upscaled: false });
   } catch (err) {
     const message = err instanceof Error ? err.message : String(err);
     updateJob(job.id, { status: "failed", error: message });
@@ -317,27 +311,7 @@ export async function runSlot(req: Request, id: string) {
     const pending = setSlot(id, key, { jobId: job.id, prompt: "complete-set" });
     after(async () => {
       try {
-        const paths: string[] = [];
-        const n = COMPLETE_SET_KEYS.length;
-        for (let i = 0; i < n; i++) {
-          const k = COMPLETE_SET_KEYS[i]!;
-          const def = SLOT_DEFS.find((s) => s.key === k);
-          const prompt = COMPLETE_SET_PROMPTS[k] || def?.prompt || "";
-          const slotDest = characterSlotFile(id, k, "png");
-          const slotUrl = characterSlotUrl(id, k, "png");
-          const existing = getCharacter(id)?.slots.find((s) => s.key === k);
-          updateJob(job.id, { progress: `${i + 1}/${n} ${def?.label || k}` });
-          if (existing?.url && fs.existsSync(mediaUrlToPath(existing.url))) {
-            paths.push(mediaUrlToPath(existing.url));
-            continue;
-          }
-          const { buffer } = await generateStill(prompt, characterStillRefs(getCharacter(id)!), setEngine, {
-            kind: "restyle",
-          });
-          fs.writeFileSync(slotDest, buffer);
-          setSlot(id, k, { url: slotUrl, jobId: job.id, prompt, upscaled: false });
-          paths.push(slotDest);
-        }
+        const paths = await ensurePlateOrder(id, job.id);
         updateJob(job.id, { progress: "compose 1×3" });
         await composeCharacterSheet(paths, dest);
         updateJob(job.id, { status: "completed", mediaPath: dest, mediaUrl });
@@ -523,7 +497,7 @@ export async function runEdit(req: Request, id: string) {
     prepared.creative = fittedOp.text;
     prepared.warnings.push("Prompt described another woman. Face, hair, and skin stayed this character.");
   }
-  const undressAsk =
+  let undressAsk =
     !isMinorLook(look) &&
     (operatorWantsUndress(compiled.creative) || operatorWantsUndress(body.prompt ?? "") || operatorWantsUndress(String(body.presetPrompt || "")));
   const bareChestAsk =
@@ -539,6 +513,7 @@ export async function runEdit(req: Request, id: string) {
       .join(", "),
   );
   const shot = mode === "chat" ? shotById(String(body.shotId || "")) : undefined;
+  if (shot && !isMinorLook(look) && operatorWantsUndress(`${shot.outfit}\n${shot.pose}`)) undressAsk = true;
   let presetBlocks = mode === "chat" ? readPresetBlocks(body.presetBlocks) : {};
   let hasPresetBlocks = Object.keys(presetBlocks).length > 0;
   if (!hasPresetBlocks && !shot && (outside || loose)) {
@@ -627,6 +602,8 @@ export async function runEdit(req: Request, id: string) {
     return NextResponse.json({ error: err instanceof Error ? err.message : String(err) }, { status: 400 });
   }
   let promptWarnings = prepared.warnings;
+  let retouchBodyPlate = "";
+  let retouchGarmentPaths: string[] = [];
   if (undressAsk && engineId === "qwen-image-2.1" && isCloudImageEngine(imageEngine().id)) {
     promptWarnings = [...promptWarnings, "GPT Image / Seedream block NSFW. This job used Qwen Image Edit (local)."];
   }
@@ -670,9 +647,18 @@ export async function runEdit(req: Request, id: string) {
       user = raw;
       promptWarnings = ["Shot is in the description. Chips ignored."];
     } else {
-      const note = prepared.creative.replace(/\nAvoid:\s*[\s\S]*$/i, "").trim();
-      user = [compiled, note ? `Operator note: ${note}` : ""].filter(Boolean).join("\n\n");
-      promptWarnings = ["Shot preset. Eight-block frame sent as written. Chips ignored."];
+      user = compiled;
+      const leftover = prepared.creative.replace(/\nAvoid:\s*[\s\S]*$/i, "").trim();
+      promptWarnings = [
+        leftover
+          ? "Shot preset. Description left out. Eight-block frame sent as written."
+          : "Shot preset. Eight-block frame sent as written. Chips ignored.",
+      ];
+    }
+    if (undressAsk) {
+      user = swapNudeShotPlates(user);
+      user = `${user}\n${UNDRESS_INSTRUCTION}\nAvoid: ${UNDRESS_NEGATIVE}`;
+      promptWarnings = [...promptWarnings, "Nude shot. Face is the headshot. The body plate's face is not used. Frame is the whole pose."];
     }
   } else if (mode === "chat" && hasPresetBlocks) {
     const note = outside || loose
@@ -740,20 +726,47 @@ export async function runEdit(req: Request, id: string) {
       : bareChestAsk
         ? BARE_CHEST_INSTRUCTION
         : "Change the clothes to the note. The outfit in the photograph is gone. Do not keep that outfit.";
-    const garmentRef = !undressAsk && extras.length ? "Image 2 is the garment to put on her." : "";
+    const qwenBody = isLocalQwen21(engineId) ? characterGenerateRefs(row, "full").body : undefined;
+    const sendBody = Boolean(qwenBody && qwenBody !== src && fs.existsSync(qwenBody));
+    const garmentPaths =
+      sendBody && !undressAsk && !bareChestAsk
+        ? extras
+            .map((u) => mediaUrlToPath(u))
+            .filter((p) => p && p !== src && p !== qwenBody && fs.existsSync(p))
+            .slice(0, 2)
+        : [];
+    if (sendBody && qwenBody) {
+      retouchBodyPlate = qwenBody;
+      retouchGarmentPaths = garmentPaths;
+    }
+    const garmentRef = sendBody
+      ? garmentPaths.length > 1
+        ? "Image 2 and Image 3 are the garments to put on her."
+        : garmentPaths.length === 1
+          ? "Image 2 is the garment to put on her."
+          : ""
+      : !undressAsk && extras.length
+        ? "Image 2 is the garment to put on her."
+        : "";
+    const bodyLine = sendBody ? retouchBodyLine(2 + garmentPaths.length) : "";
     const noteLine = undressAsk ? "" : note ? `Note: ${note}` : "";
     user = [
       "IMAGE EDIT of <image1>. This photograph is the one to change.",
-      "Keep her face, hair, pose, crop, and the place. Do not keep the clothes.",
+      "Keep her face, hair, pose, and the place. Keep this photograph's frame. A shin, foot, hand, or knee already in the picture stays in the frame. Do not zoom in. Do not cut a limb off. Do not keep the clothes.",
       clothes,
       garmentRef,
+      bodyLine,
       noteLine,
       undressAsk ? `Avoid: ${UNDRESS_NEGATIVE}` : "",
       "One woman. Real photograph, pores visible. Not a new person.",
     ]
       .filter(Boolean)
       .join("\n");
-    promptWarnings = [...promptWarnings, "Edit image. Clothes follow the note. Face, pose, and place stay."];
+    promptWarnings = [
+      ...promptWarnings,
+      "Edit image. Clothes follow the note. Face, pose, place, and the frame stay.",
+      ...(sendBody ? ["Body plate sent. Chest, waist, hips, and thighs stay that plate."] : []),
+    ];
   } else if (mode === "scene" && (engineId === "qwen-image-2.1" || engineId === "qwen-image-2.1-gguf")) {
     const scene = await compileQwen21ScenePrompt(prepared.creative, String(body.presetPrompt || "").trim());
     user = scene.prompt;
@@ -787,6 +800,7 @@ export async function runEdit(req: Request, id: string) {
     try {
       const locked = characterStillRefs(getCharacter(id)!);
       let refs = locked;
+      let genPrompt = fullPrompt;
       if (mode === "product") {
         const productPaths = extras.map((u) => mediaUrlToPath(u));
         if (productPaths.some((p) => !fs.existsSync(p))) throw new Error("product image not on disk");
@@ -840,11 +854,23 @@ export async function runEdit(req: Request, id: string) {
         const face = await cropIdentityFace(faceSrc, crop);
         refs = { face, scene: src };
       } else if (mode === "scene" || mode === "retouch") {
-        const extraPaths = extras
-          .map((u) => mediaUrlToPath(u))
-          .filter((p) => p && p !== src && fs.existsSync(p))
-          .slice(0, 3);
-        refs = { scene: src, extra: extraPaths };
+        if (mode === "retouch" && retouchBodyPlate) {
+          const blurredDest = characterSlotFile(id, `body-noface-${editId.slice(0, 8)}`, "png");
+          const blurred = await blurPlateFace(retouchBodyPlate, blurredDest);
+          const bodyRef = blurred && fs.existsSync(blurred) ? blurred : retouchBodyPlate;
+          // Scene order is photograph, extras, then face. Face holds the blurred plate so it is not a second copy of the photograph.
+          refs = {
+            scene: src,
+            extra: retouchGarmentPaths.filter((p) => p !== bodyRef),
+            face: bodyRef,
+          };
+        } else {
+          const extraPaths = extras
+            .map((u) => mediaUrlToPath(u))
+            .filter((p) => p && p !== src && fs.existsSync(p))
+            .slice(0, 3);
+          refs = { scene: src, extra: extraPaths };
+        }
       } else if (mode === "chat" && engineId === "qwen-image-2.1-viggle" && !shot && !hasPresetBlocks) {
         const plate = viggleBodyPlate(getCharacter(id)!);
         if (!plate) throw new Error("Viggle needs a 3/4 body still. Headshot is not used.");
@@ -877,10 +903,23 @@ export async function runEdit(req: Request, id: string) {
               ? picked.body
               : undefined;
         refs = { face, body: bodyFile };
+        if (skipClothedBody && face) {
+          const scale = characterGenerateRefs(getCharacter(id)!, "full").body;
+          const frame = scale && fs.existsSync(scale) && scale !== face ? scale : face;
+          const blurredDest = characterSlotFile(id, `body-noface-${editId.slice(0, 8)}`, "png");
+          const blurred = frame !== face ? await blurPlateFace(frame, blurredDest) : frame;
+          const bodyRef = blurred && fs.existsSync(blurred) ? blurred : frame;
+          const cropDest = characterSlotFile(id, `face-crop-${editId.slice(0, 8)}`, "png");
+          const cropped = await cropIdentityFace(face, cropDest, { tight: true });
+          const feature =
+            cropped && cropped !== bodyRef && fs.existsSync(cropped) ? cropped : face !== bodyRef ? face : "";
+          refs = feature ? { face: bodyRef, extra: [feature] } : { face: bodyRef };
+          genPrompt = nudeProportionPrompt(genPrompt, frame !== face);
+        }
       } else {
         refs = { face: src, body: locked.body };
       }
-      const { buffer } = await generateStill(fullPrompt, refs, engineId, {
+      const { buffer } = await generateStill(genPrompt, refs, engineId, {
         kind:
           isTryOnEngine(engineId) || mode === "product"
             ? "on-model"

@@ -57,8 +57,8 @@ export type GenerateFraming = "close" | "three_quarter" | "full";
 /** Which Complete-set plate is Image 2. FACE is always the headshot. */
 export function framingFromPrompt(prompt: string): GenerateFraming {
   const t = prompt.toLowerCase();
-  const wantsFull =
-    /\b(full[-\s]?body|head[-\s]?to[-\s]?toe|entire woman|both feet|one foot|barefoot|high heels|holding (her )?heels|shoes on the (floor|carpet)|from head to (the )?(toe|heel|feet)|standing full|without cropping|low[-\s]?angle|lengthens the legs)\b/.test(
+  const wantsFeet =
+    /\b(full[-\s]?body|head[-\s]?to[-\s]?toe|entire woman|both feet|one foot|barefoot|high heels|holding (her )?heels|shoes on the (floor|carpet)|from head to (the )?(toe|heel|feet)|standing full|without cropping|lengthens the legs)\b/.test(
       t,
     );
   const wantsClose =
@@ -67,9 +67,11 @@ export function framingFromPrompt(prompt: string): GenerateFraming {
   const crowdSit = /\b(people|silhouettes|figures|crowd)\b[^.]{0,40}\bsitting\b/.test(t);
   const bodyTurn = /\bthree[-\s]?quarters?\s+(toward|to)\b/.test(t);
   const wantsThreeQ =
-    /\b(3\s*\/\s*4|waist[-\s]?up|cowboy shot|medium[-\s]?shot|knee[-\s]?up|knee[-\s]?shot|down to the knees)\b/.test(t) ||
+    /\b(3\s*\/\s*4|waist[-\s]?up|thigh[-\s]?up|cowboy shot|medium[-\s]?shot|knee[-\s]?up|knees up|from the knees up|knee[-\s]?shot|down to the knees)\b/.test(t) ||
     (/\bthree[-\s]?quarter/.test(t) && !bodyTurn) ||
     (/\b(seated|sitting)\b/.test(t) && !crowdSit);
+  // A low camera still uses the named crop. Low angle alone stays a full-body plate.
+  const wantsFull = wantsFeet || (/\blow[-\s]?angle\b/.test(t) && !wantsThreeQ);
   if (wantsFull) return "full";
   if (wantsClose && !wantsThreeQ) return "close";
   if (wantsThreeQ) return "three_quarter";

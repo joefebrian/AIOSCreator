@@ -17,6 +17,12 @@ export const IMAGE_TOOLS = [
   { id: "edit-image", label: "Edit still", ready: true },
 ] as const;
 
-export const WORKSPACE_I2V_ENGINES = ["minimax-h3", "grok-imagine-video", "wan-3-0-std", "wan-3-0"] as const;
+export const WORKSPACE_I2V_ENGINES = [
+  "grok-imagine-video",
+  "seedance-2-5",
+  "kling-3-0-std",
+  "wan-3-0",
+  "wan-3-0-std",
+] as const;
 
 export { PAID_I2V_ENGINES } from "@/lib/paid-i2v";

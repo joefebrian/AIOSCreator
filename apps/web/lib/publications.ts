@@ -21,6 +21,8 @@ export type Publication = {
   boardName?: string;
   tags?: string;
   categoryId?: string;
+  /** When true, approval and publish require a disclosure line. Older rows stay unset. */
+  commercial?: boolean;
   disclosure?: string;
   mode: PublishMode;
   privacy: Privacy;

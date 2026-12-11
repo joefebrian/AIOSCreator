@@ -1,4 +1,5 @@
 import { NextResponse } from "next/server";
+import { fileListingFacts } from "@/lib/catalog-fact-file";
 import { previewListingImport } from "@/lib/product-import";
 import { flagDraftFactReview, noteFactoryNameImpact } from "@/lib/ugc-factory-v2";
 import { getShopeeMarkets } from "@/lib/affiliate-programs";
@@ -149,6 +150,14 @@ export async function POST(req: Request) {
       });
       if (result.sku.legacyProductId) flagDraftFactReview(result.sku.legacyProductId, "A catalog fact was added. The saved plan stays until it is reviewed.");
       return NextResponse.json({ sku: result.sku });
+    }
+    if (op === "file-listing-facts") {
+      const result = await fileListingFacts(String(body.skuId || ""));
+      const sku = readSharedCatalog().skus.find((row) => row.id === result.skuId);
+      if (result.confirmed && sku?.legacyProductId) {
+        flagDraftFactReview(sku.legacyProductId, "Listing facts were confirmed from the saved listing. The saved plan stays until it is reviewed.");
+      }
+      return NextResponse.json(result);
     }
     if (op === "confirm-fact") {
       const result = confirmCatalogFact(String(body.factId || ""), String(body.basis || ""));

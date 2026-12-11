@@ -1,7 +1,10 @@
 import {
   bumpAccountUsage,
   getApiAccount,
+  getHiggsfieldAccount,
+  getXaiAccount,
   isWanDashscope,
+  listApiAccounts,
   listUsableAccounts,
   markAccount,
   setAccountQuota,
@@ -10,6 +13,13 @@ import {
 import { logCloudUsage } from "./cloud-usage";
 import { assertSpendAllowed } from "./spend-cap";
 import { isWired, MODEL_SLUG, routesFor } from "./model-routes";
+
+export function geminiHeaders(apiKey: string): Record<string, string> {
+  return {
+    "x-goog-api-key": apiKey,
+    "Content-Type": "application/json",
+  };
+}
 
 export type CloudCreds = {
   accountId: string;
@@ -62,7 +72,43 @@ export function listCloudCandidates(modelId: string): CloudCreds[] {
       });
     }
   }
+  const routes = routesFor(modelId);
+  if (routes.includes("xai") && isWired(modelId, "xai") && !out.some((row) => row.provider === "xai")) {
+    const acc = getXaiAccount();
+    if (acc) {
+      out.push({
+        accountId: acc.id,
+        provider: "xai",
+        baseURL: acc.baseURL.replace(/\/$/, ""),
+        apiKey: acc.apiKey,
+        model: MODEL_SLUG[modelId]?.xai || modelId,
+      });
+    }
+  }
+  if (routes.includes("higgsfield") && isWired(modelId, "higgsfield") && !out.some((row) => row.provider === "higgsfield")) {
+    const acc = getHiggsfieldAccount();
+    if (acc) {
+      out.push({
+        accountId: acc.id,
+        provider: "higgsfield",
+        baseURL: acc.baseURL.replace(/\/$/, ""),
+        apiKey: acc.apiKey,
+        model: MODEL_SLUG[modelId]?.higgsfield || modelId,
+      });
+    }
+  }
   return out;
+}
+
+function missingCloudKeyError(modelId: string) {
+  const providers = routesFor(modelId).filter((id) => id !== "comfy" && isWired(modelId, id));
+  const accounts = listApiAccounts();
+  for (const provider of providers) {
+    const gap = cloudKeyGapMessage(accounts.filter((row) => row.providerId === provider));
+    if (gap) return new Error(gap);
+  }
+  const name = providers[0] || "cloud";
+  return new Error(`Cloud key missing — add a ${name} key in Settings`);
 }
 
 function isAbort(err: unknown) {
@@ -77,6 +123,22 @@ export function isCloudSafetyReject(message: string) {
     m.includes("content policy") ||
     (m.includes("rejected") && m.includes("sexual"))
   );
+}
+
+/** Credit and spending replies are not a missing key. A 401 still is. */
+export function isBillingReject(message: string) {
+  return /credit|spending limit|licen[sc]es yet|quota|billing|payment required|insufficient balance/i.test(message);
+}
+
+export function cloudKeyGapMessage(
+  rows: { name: string; label: string; status: string; ready: boolean; keyHint: string; lastError?: string }[],
+): string | undefined {
+  const blocked = rows.filter((row) => !row.ready && row.keyHint);
+  if (!blocked.length) return undefined;
+  const row = blocked[0];
+  const why = (row.lastError || "").replace(/\s+/g, " ").trim().slice(0, 180);
+  if (why) return `${row.name} key "${row.label}" is already in Settings, marked ${row.status}. ${why}`;
+  return `${row.name} key "${row.label}" is already in Settings, marked ${row.status}. Revive it in Settings.`;
 }
 
 export class CloudSafetyError extends Error {
@@ -102,7 +164,7 @@ export async function withCloudFailover<T>(
   meta?: CloudUsageMeta,
 ): Promise<T> {
   const list = listCloudCandidates(modelId);
-  if (!list.length) throw new Error("Cloud key missing — add one in Settings");
+  if (!list.length) throw missingCloudKeyError(modelId);
   assertSpendAllowed({ model: modelId, durationSec: meta?.durationSec, units: meta?.units });
   let last: Error | undefined;
   for (const hit of list) {
@@ -139,6 +201,7 @@ export async function withCloudFailover<T>(
         error: last.message,
         ...meta,
       });
+      if (status === 403 && isBillingReject(last.message)) throw last;
       if (status === 401 || status === 403) {
         markAccount(hit.accountId, "dead", undefined, last.message);
         continue;
@@ -199,6 +262,27 @@ export async function probeAccount(id: string) {
       }
     }
   }
+  if (acc.providerId === "gemini") {
+    const t0 = Date.now();
+    const root = (acc.baseURL || "https://generativelanguage.googleapis.com").replace(/\/$/, "");
+    const res = await fetch(`${root}/v1beta/models/gemini-nano-banana-2.1`, {
+      headers: { "x-goog-api-key": acc.apiKey },
+      signal: AbortSignal.timeout(20_000),
+    });
+    const ms = Date.now() - t0;
+    if (res.status === 401 || res.status === 403) {
+      markAccount(id, "dead", undefined, `probe HTTP ${res.status}`);
+      bumpAccountUsage(id, false);
+      return { ok: false, status: res.status, ms };
+    }
+    if (!res.ok) {
+      bumpAccountUsage(id, false);
+      return { ok: false, status: res.status, ms };
+    }
+    bumpAccountUsage(id, true);
+    if (acc.status !== "live") markAccount(id, "live");
+    return { ok: true, status: res.status, ms };
+  }
   if (acc.providerId === "kling" || acc.providerId === "wavespeed" || acc.providerId === "fal") {
     throw new Error("No cheap health check for this pipe — wait for a generate");
   }
@@ -231,7 +315,12 @@ export async function probeAccount(id: string) {
   });
   const ms = Date.now() - t0;
   if (res.status === 401 || res.status === 403) {
-    markAccount(id, "dead", undefined, `probe HTTP ${res.status}`);
+    const text = res.status === 403 ? (await res.text().catch(() => "")).slice(0, 240) : "";
+    if (res.status === 403 && isBillingReject(text)) {
+      bumpAccountUsage(id, false);
+      return { ok: false, status: 403, ms };
+    }
+    markAccount(id, "dead", undefined, text || `probe HTTP ${res.status}`);
     bumpAccountUsage(id, false);
     return { ok: false, status: res.status, ms };
   }

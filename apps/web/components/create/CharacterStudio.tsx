@@ -3,6 +3,7 @@
 import Link from "next/link";
 import { useRouter, useSearchParams } from "next/navigation";
 import { useEffect, useMemo, useRef, useState, type ReactNode } from "react";
+import { createPortal } from "react-dom";
 import { isMinorLook, type Character, type CharacterSlot } from "@/lib/character-types";
 import { cn } from "@/lib/cn";
 import { CountryChips } from "@/components/CountryChips";
@@ -41,6 +42,7 @@ const GENERATE_ENGINE_IDS = [
   "seedream-4-5",
   "gpt-image-2.5",
   "gpt-image-2.5-flare",
+  "nano-banana",
 ];
 const EDIT_STILL_ENGINE_IDS = [
   "qwen-image-2.1",
@@ -170,7 +172,7 @@ export function CharacterStudio({
 
   const faceUrl = character.slots.find((s) => s.key === "headshot")?.url || character.identityUrl || "";
   const [durationSec, setDurationSec] = useState(5);
-  const [motionEngineId, setMotionEngineId] = useState("minimax-h3");
+  const [motionEngineId, setMotionEngineId] = useState("wan-3-0-std");
   const [motionEngines, setMotionEngines] = useState<{ id: string; name: string; status: string; cloud?: boolean }[]>([]);
   const [refImage, setRefImage] = useState(faceUrl);
   const [editMode, setEditMode] = useState("chat");
@@ -288,7 +290,7 @@ export function CharacterStudio({
 
   useEffect(() => {
     if (tool !== "affiliate") return;
-    const ok = ["wan-3-0", "wan-3-0-std", "seedance-2-5", "grok-imagine-video"];
+    const ok = WORKSPACE_I2V_ENGINES as readonly string[];
     if (ok.includes(motionEngineId)) return;
     const hit = ok.map((id) => motionEngines.find((e) => e.id === id && e.status === "ready")).find(Boolean);
     if (hit) setMotionEngineId(hit.id);
@@ -357,12 +359,11 @@ export function CharacterStudio({
         setImageEngineId(saved || qwen21?.id || rows.find((e) => e.status === "ready")?.id || "");
         const motion = all.filter((e) => e.kind === "motion" && (WORKSPACE_I2V_ENGINES as readonly string[]).includes(e.id));
         setMotionEngines(motion);
-        const freeReady = motion.find((e) => e.id === "minimax-h3" && e.status === "ready");
+        const wanStd = motion.find((e) => e.id === "wan-3-0-std" && e.status === "ready");
         setMotionEngineId(
-          freeReady?.id ||
-            motion.find((e) => !e.cloud && e.status === "ready")?.id ||
+          wanStd?.id ||
             motion.find((e) => e.status === "ready")?.id ||
-            "minimax-h3",
+            "wan-3-0-std",
         );
       })
       .catch(() => undefined);
@@ -1191,20 +1192,26 @@ export function CharacterStudio({
               </>
             ) : tool === "affiliate" ? (
               <>
-                <span className="mr-auto text-[11px] font-semibold tracking-wide text-[#6B7280]">I2V · still required</span>
-                <BarSelect label="Model" value={motionEngineId} onChange={setMotionEngineId}>
-                    {motionEngines
-                      .filter((e) => ["wan-3-0", "wan-3-0-std", "seedance-2-5", "grok-imagine-video"].includes(e.id))
-                      .map((e) => (
+                <span className="mr-auto text-[11px] font-semibold tracking-wide text-[#6B7280]">From the selected still</span>
+                <label className="flex shrink-0 items-center gap-1.5 text-[11px] font-medium text-[#6B7280]">
+                  Model
+                  <select
+                    aria-label="Video model"
+                    value={motionEngineId}
+                    onChange={(e) => setMotionEngineId(e.target.value)}
+                    className="h-8 min-w-[12.5rem] rounded-lg border border-[#E5E7EB] bg-white px-2 text-[12px] font-semibold text-[#111827] outline-none"
+                  >
+                    {motionEngines.map((e) => (
                       <option key={e.id} value={e.id} disabled={e.status !== "ready"}>
                         {e.name}
                         {e.status !== "ready" ? " · need key" : ""}
                       </option>
                     ))}
-                </BarSelect>
-                <label className="flex items-center gap-1">
+                  </select>
+                </label>
+                <label className="flex shrink-0 items-center gap-1.5 text-[11px] font-medium text-[#6B7280]">
                   Duration
-                  <select value={durationSec} onChange={(e) => setDurationSec(Number(e.target.value))} className="rounded-md border border-[#E5E7EB] px-1 py-1">
+                  <select aria-label="Duration" value={durationSec} onChange={(e) => setDurationSec(Number(e.target.value))} className="h-8 rounded-lg border border-[#E5E7EB] bg-white px-2 text-[12px] font-semibold text-[#111827]">
                     {[5, 8, 10, 15].map((n) => (
                       <option key={n} value={n}>
                         {n}s
@@ -1351,6 +1358,7 @@ export function CharacterStudio({
             editProducts={editProducts}
             lookRef={lookRef}
             picked={picked}
+            shotLabel={shotPresets.find((s) => s.id === shotId)?.label || ""}
             lastStill={
               character.edits?.find((e) => e.url)?.url ||
               clips.find((c) => c.mediaUrl && !/\.(mp4|webm|mov)$/i.test(c.mediaUrl || ""))?.mediaUrl ||
@@ -1387,7 +1395,11 @@ function RailThumb({
   ) : (
     <span className="grid h-full place-items-center px-0.5 text-center text-[8px] leading-tight text-[#9CA3AF]">{empty || "—"}</span>
   );
-  const cls = cn("overflow-hidden rounded-md border", on ? "border-[#E11D48]" : "border-[#E5E7EB]", !url && "bg-[#F9FAFB]");
+  const cls = cn(
+    "overflow-hidden rounded-lg border bg-[#F3F4F6]",
+    on ? "border-[#E11D48] ring-2 ring-[#E11D48]/30" : "border-[#E5E7EB]",
+    !url && "bg-[#F9FAFB]",
+  );
   if (onClick) {
     return (
       <button type="button" title={label} onClick={onClick} disabled={!url} className={cn(cls, "w-full")}>
@@ -1419,6 +1431,7 @@ function WorkspaceRail({
   editProducts,
   lookRef,
   picked,
+  shotLabel,
   lastStill,
   videoHint,
 }: {
@@ -1438,6 +1451,7 @@ function WorkspaceRail({
   editProducts: string[];
   lookRef: string;
   picked: Record<string, PresetOption>;
+  shotLabel: string;
   lastStill: string;
   videoHint: boolean;
 }) {
@@ -1454,9 +1468,9 @@ function WorkspaceRail({
         ? "Edit base"
         : `@${name}`;
   const locks: { id: ProductFraming; label: string; url: string }[] = [
-    { id: "headshot", label: "FACE", url: plates.headshot },
+    { id: "headshot", label: "Face", url: plates.headshot },
     { id: "three_quarter", label: "3/4", url: plates.three_quarter },
-    { id: "full", label: "FULL", url: plates.full },
+    { id: "full", label: "Full", url: plates.full },
   ];
   const stack = Object.values(picked)
     .map((p) => p.label)
@@ -1469,98 +1483,153 @@ function WorkspaceRail({
       : imageMode === "pose-real" && lookRef
         ? [lookRef]
         : [];
-  const takeTitle = isTryOn
-    ? `Try-on · ${baseLabel} · ${editProducts.length} SKU`
+  const platesPick = isTryOn || isEditStill;
+  const showBase = isTryOn || isFaceSwap || isEditStill;
+  const modeLine = isTryOn
+    ? "Try-on"
     : isFaceSwap
-      ? editBase
-        ? "Face swap · pose picked"
-        : "Face swap · pick pose"
+      ? "Face swap"
       : isEditStill
-        ? extras.length
-          ? `Edit · ${extras.length} extra`
-          : "Edit · freestyle"
+        ? "Edit still"
         : imageMode === "sheet"
           ? "Complete set"
           : imageMode === "pose-real"
+            ? "Clone"
+            : "Generate";
+  const takeTitle = isTryOn
+    ? `${baseLabel} · ${editProducts.length} product${editProducts.length === 1 ? "" : "s"}`
+    : isFaceSwap
+      ? editBase
+        ? "Pose still is set"
+        : "Pick a pose still"
+      : isEditStill
+        ? extras.length
+          ? `${extras.length} extra reference${extras.length === 1 ? "" : "s"}`
+          : "Freestyle. No extra references."
+        : imageMode === "sheet"
+          ? "Builds the plate set"
+          : imageMode === "pose-real"
             ? lookRef
-              ? "Clone · look set"
-              : "Clone · pick look"
-            : stack.length
-              ? `Generate · ${stack.slice(0, 4).join(" · ")}`
-              : "Generate · no presets";
+              ? "Look is set"
+              : "Pick a look"
+            : shotLabel
+              ? shotLabel
+              : stack.length
+                ? stack.slice(0, 3).join(" · ")
+                : "No shot selected";
+  const takeHint = shotLabel
+    ? "The shot is the prompt."
+    : stack.length
+      ? "Preset chips."
+      : isTryOn
+        ? "The product goes on the plate you pick."
+        : platesPick
+          ? "Tap a plate to use it."
+          : videoHint
+            ? "Clip stays 9:16."
+            : "Uses the face and full-body plates.";
 
   return (
-    <div className="flex-1 space-y-3 overflow-y-auto p-3">
-      <div>
-        <p className="text-[10px] font-semibold tracking-[0.16em] text-[#9CA3AF]">BASE</p>
-        <div className="mt-1.5 overflow-hidden rounded-lg border border-[#E5E7EB] bg-white">
+    <div className="flex min-h-0 flex-1 flex-col gap-4 overflow-y-auto p-3">
+      <div className="flex items-center gap-2.5">
+        <div className="h-10 w-10 shrink-0 overflow-hidden rounded-full border border-[#E5E7EB] bg-white">
+          {faceUrl ? (
+            // eslint-disable-next-line @next/next/no-img-element
+            <img src={thumbSrc(faceUrl, 80, stamp)} alt="" className="h-full w-full object-cover object-top" />
+          ) : null}
+        </div>
+        <div className="min-w-0">
+          <p className="truncate text-[13px] font-semibold text-[#111827]">@{name}</p>
+          <p className="truncate text-[11px] text-[#6B7280]">{modeLine}</p>
+        </div>
+      </div>
+
+      {showBase ? (
+        <div className="overflow-hidden rounded-xl border border-[#E5E7EB] bg-white">
           {baseSrc ? (
             // eslint-disable-next-line @next/next/no-img-element
-            <img src={thumbSrc(baseSrc, 320, stamp)} alt="" className="mx-auto max-h-[168px] w-full object-cover object-top" />
+            <img src={thumbSrc(baseSrc, 320, stamp)} alt="" className="max-h-[200px] w-full bg-[#F3F4F6] object-contain" />
           ) : (
-            <div className="grid h-[120px] place-items-center px-3 text-center text-[11px] text-[#9CA3AF]">
-              {isFaceSwap ? "Pick a pose still" : isEditStill ? "Pick a still to edit" : "No lock yet"}
+            <div className="grid h-[120px] place-items-center px-3 text-center text-[12px] text-[#6B7280]">
+              {isFaceSwap ? "Pick a pose still" : "Pick a still to edit"}
             </div>
           )}
+          <p className="truncate px-2.5 py-2 text-[12px] font-semibold text-[#111827]">{baseLabel}</p>
         </div>
-        <p className="mt-1 truncate text-[11px] font-semibold text-[#111827]">{baseLabel}</p>
-      </div>
+      ) : null}
 
       <div>
-        <p className="text-[10px] font-semibold tracking-[0.16em] text-[#9CA3AF]">LOCK</p>
-        <div className="mt-1.5 grid grid-cols-3 gap-1.5">
-          {locks.map((p) => (
-            <div key={p.id} className="min-w-0">
-              <RailThumb
-                url={p.url}
-                stamp={stamp}
-                label={p.label}
-                on={isTryOn ? productFraming === p.id : isEditStill && editBase === p.url}
-                onClick={
-                  p.url
-                    ? () => {
-                        if (isTryOn) onFraming(p.id);
-                        else if (isEditStill) setEditBase(p.url);
-                      }
-                    : undefined
-                }
-                empty="—"
-              />
-              <p className="mt-0.5 text-center text-[9px] font-semibold text-[#6B7280]">{p.label}</p>
-            </div>
-          ))}
+        <div className="mb-2 flex items-baseline justify-between gap-2">
+          <p className="text-[12px] font-semibold text-[#111827]">Plates</p>
+          <p className="text-[11px] text-[#9CA3AF]">{platesPick ? "Tap to use" : "Locked"}</p>
+        </div>
+        <div className="grid grid-cols-3 gap-2">
+          {locks.map((p) => {
+            const on = isTryOn ? productFraming === p.id : isEditStill && Boolean(p.url) && editBase === p.url;
+            return (
+              <div key={p.id} className="min-w-0">
+                <RailThumb
+                  url={p.url}
+                  stamp={stamp}
+                  label={p.label}
+                  on={on}
+                  onClick={
+                    p.url && platesPick
+                      ? () => {
+                          if (isTryOn) onFraming(p.id);
+                          else setEditBase(p.url);
+                        }
+                      : undefined
+                  }
+                  empty="None"
+                />
+                <p className={cn("mt-1 text-center text-[11px] font-semibold", on ? "text-[#E11D48]" : "text-[#374151]")}>{p.label}</p>
+              </div>
+            );
+          })}
         </div>
       </div>
 
-      <div>
-        <p className="text-[10px] font-semibold tracking-[0.16em] text-[#9CA3AF]">THIS TAKE</p>
-        <p className="mt-1 text-[11px] leading-snug text-[#4B5563]">{takeTitle}</p>
+      <div className="rounded-xl border border-[#E5E7EB] bg-white px-2.5 py-2">
+        <p className="text-[11px] font-semibold text-[#9CA3AF]">This take</p>
+        <p className="mt-0.5 text-[13px] font-semibold leading-snug text-[#111827]">{takeTitle}</p>
+        <p className="mt-0.5 text-[11px] leading-snug text-[#6B7280]">{takeHint}</p>
         {takeThumbs.length ? (
-          <div className="mt-1.5 grid grid-cols-4 gap-1">
+          <div className="mt-2 grid grid-cols-4 gap-1">
             {takeThumbs.slice(0, 8).map((url) => (
-              <RailThumb key={url} url={url} stamp={stamp} label="ref" />
+              <RailThumb key={url} url={url} stamp={stamp} label="Reference" />
             ))}
           </div>
         ) : null}
-        {videoHint ? <p className="mt-1 text-[11px] text-[#9CA3AF]">Video is 9:16. Aspect lives on Generate / Edit.</p> : null}
       </div>
 
       <div>
-        <p className="text-[10px] font-semibold tracking-[0.16em] text-[#9CA3AF]">LAST RESULT</p>
+        <p className="text-[12px] font-semibold text-[#111827]">Last result</p>
         {lastStill ? (
-          <button
-            type="button"
-            onClick={() => {
-              if (isEditStill) setEditBase(lastStill);
-            }}
-            className="mt-1.5 w-full overflow-hidden rounded-lg border border-[#E5E7EB] bg-white"
-            title={isEditStill ? "Use as edit base" : "Latest still"}
-          >
-            {/* eslint-disable-next-line @next/next/no-img-element */}
-            <img src={thumbSrc(lastStill, 320, stamp)} alt="" className="mx-auto max-h-[140px] w-full object-cover object-top" />
-          </button>
+          isEditStill ? (
+            <button
+              type="button"
+              onClick={() => setEditBase(lastStill)}
+              className="mt-2 w-full overflow-hidden rounded-xl border border-[#E5E7EB] bg-[#F3F4F6]"
+              title="Use as edit base"
+            >
+              {/* eslint-disable-next-line @next/next/no-img-element */}
+              <img src={thumbSrc(lastStill, 320, stamp)} alt="" className="max-h-[240px] w-full object-contain" />
+            </button>
+          ) : (
+            <a
+              href={lastStill}
+              target="_blank"
+              rel="noreferrer"
+              className="mt-2 block overflow-hidden rounded-xl border border-[#E5E7EB] bg-[#F3F4F6]"
+              title="Open the latest still"
+            >
+              {/* eslint-disable-next-line @next/next/no-img-element */}
+              <img src={thumbSrc(lastStill, 320, stamp)} alt="" className="max-h-[240px] w-full object-contain" />
+            </a>
+          )
         ) : (
-          <p className="mt-1 text-[11px] text-[#9CA3AF]">Generate to fill</p>
+          <p className="mt-1 text-[12px] text-[#6B7280]">Nothing yet.</p>
         )}
       </div>
     </div>
@@ -1793,13 +1862,29 @@ function PresetOptionRow({
   on: boolean;
   onPick: () => void;
 }) {
+  const rowRef = useRef<HTMLDivElement>(null);
   const [hover, setHover] = useState(false);
+  const [box, setBox] = useState<{ top: number; left: number } | null>(null);
   const [broken, setBroken] = useState(false);
   const preview = opt.preview || presetPreview(catId, opt.id);
   const showThumb = Boolean(preview) && !broken;
   const negative = [catNegative, opt.negative].filter(Boolean).join(", ");
+
+  function place() {
+    const rect = rowRef.current?.getBoundingClientRect();
+    if (!rect) return;
+    const width = 220;
+    const height = 360;
+    let left = rect.right + 10;
+    if (left + width > window.innerWidth - 8) left = Math.max(8, rect.left - width - 10);
+    let top = Math.min(rect.top, window.innerHeight - height - 8);
+    if (top < 8) top = 8;
+    setBox({ top, left });
+    setHover(true);
+  }
+
   return (
-    <div className="relative" onMouseEnter={() => setHover(true)} onMouseLeave={() => setHover(false)}>
+    <div ref={rowRef} className="relative" onMouseEnter={place} onMouseLeave={() => setHover(false)}>
       <button
         type="button"
         onClick={onPick}
@@ -1807,9 +1892,9 @@ function PresetOptionRow({
       >
         {showThumb ? (
           // eslint-disable-next-line @next/next/no-img-element
-          <img src={preview} alt="" className="h-12 w-9 shrink-0 rounded object-cover" onError={() => setBroken(true)} />
+          <img src={thumbSrc(preview, 96)} alt="" className="h-12 w-9 shrink-0 rounded object-cover" onError={() => setBroken(true)} />
         ) : (
-          <span className={cn("grid h-12 w-9 shrink-0 place-items-center rounded text-[10px] font-semibold", on ? "bg-white/15" : "bg-[#F3F4F8] text-[#9CA3AF]")}>
+          <span className={cn("grid h-12 w-9 shrink-0 place-items-center rounded text-[10px] font-semibold", on ? "bg-white/15" : "bg-[#F3F4F8] text-[#6B7280]")}>
             {opt.label.slice(0, 1)}
           </span>
         )}
@@ -1823,28 +1908,41 @@ function PresetOptionRow({
           </span>
         </span>
       </button>
-      {hover ? (
-        <div className="absolute left-full top-0 z-30 ml-2 w-56 overflow-hidden rounded-xl border border-[#E5E7EB] bg-white shadow-lg">
-          {showThumb ? (
-            // eslint-disable-next-line @next/next/no-img-element
-            <img src={preview} alt="" className="aspect-[3/4] w-full object-cover" />
-          ) : (
-            <div className="aspect-[3/4] w-full bg-[#F3F4F8] p-3 text-[11px] text-[#6B7280]">No still yet — prompt preview</div>
-          )}
-          <div className="space-y-1 p-2 text-[11px] leading-snug">
-            <p className="font-semibold text-[#111827]">{opt.label}</p>
-            <p className="text-[#4B5563]">{presetBlurb(opt.prompt, 160)}</p>
-            {negative ? (
-              <p className="text-[#9CA3AF]">
-                <span className="font-semibold">Neg · </span>
-                {presetBlurb(negative, 96)}
-              </p>
-            ) : null}
-          </div>
-        </div>
-      ) : null}
+      {hover && box
+        ? createPortal(
+            <div
+              className="pointer-events-none fixed z-50 w-[220px] overflow-hidden rounded-xl border border-[#E5E7EB] bg-white shadow-lg"
+              style={{ top: box.top, left: box.left }}
+            >
+              {showThumb ? (
+                // eslint-disable-next-line @next/next/no-img-element
+                <img src={thumbSrc(preview, 480)} alt="" className="aspect-[3/4] w-full object-cover" />
+              ) : (
+                <div className="aspect-[3/4] w-full bg-[#F3F4F8] p-3 text-[12px] leading-snug text-[#4B5563]">
+                  Belum ada contoh fotonya.
+                </div>
+              )}
+              <div className="space-y-1 p-2 text-[11px] leading-snug">
+                <p className="font-semibold text-[#111827]">{opt.label}</p>
+                <p className="text-[#4B5563]">{presetBlurb(opt.prompt, 160)}</p>
+                {negative ? (
+                  <p className="text-[#6B7280]">
+                    <span className="font-semibold">Hindari · </span>
+                    {presetBlurb(negative, 96)}
+                  </p>
+                ) : null}
+              </div>
+            </div>,
+            document.body,
+          )
+        : null}
     </div>
   );
+}
+
+function shotGlance(text: string) {
+  const line = text.replace(/\s+/g, " ").trim();
+  return line.length > 110 ? `${line.slice(0, 107)}…` : line;
 }
 
 function descriptionWithShot(prev: string, text: string, previous: string[]) {
@@ -1880,12 +1978,32 @@ function ShotPicker({
 }) {
   const [shown, setShown] = useState(true);
   const [popId, setPopId] = useState("");
+  const [hoverId, setHoverId] = useState("");
+  const [hoverBox, setHoverBox] = useState<{ top: number; left: number } | null>(null);
   const shot = shots.find((s) => s.id === popId);
   const selected = shots.find((s) => s.id === shotId);
   const plate = shot?.plate === "headshot" ? "Headshot" : shot?.plate === "three_quarter" ? "3/4" : "Full body";
   const photos = shot
     ? stills.filter((s) => s.url && !/\.mp4($|\?)/i.test(s.url) && editUsesShot(shot, s))
     : [];
+  const hoverShot = shots.find((s) => s.id === hoverId);
+  const hoverPhotos = hoverShot
+    ? stills.filter((item) => item.url && !/\.mp4($|\?)/i.test(item.url) && editUsesShot(hoverShot, item))
+    : [];
+  const hoverPhoto = hoverPhotos[hoverPhotos.length - 1];
+  const hoverLine = hoverShot ? shotGlance(hoverShot.background || hoverShot.outfit) : "";
+
+  function placeShot(id: string, el: HTMLButtonElement) {
+    const rect = el.getBoundingClientRect();
+    const width = 220;
+    const height = 340;
+    let left = rect.right + 10;
+    if (left + width > window.innerWidth - 8) left = Math.max(8, rect.left - width - 10);
+    let top = Math.min(rect.top, window.innerHeight - height - 8);
+    if (top < 8) top = 8;
+    setHoverBox({ top, left });
+    setHoverId(id);
+  }
   const blocks = shot
     ? [
         ["1. Subject", `${plate}. Hair length stays${hair ? ` (${hair})` : ""}. Styling can tie, loosen, or sweep.`],
@@ -1899,40 +2017,79 @@ function ShotPicker({
       ]
     : [];
   return (
-    <div className="rounded-xl border border-[#E5E7EB] bg-white p-3">
+    <div className="min-w-0 rounded-xl border border-[#E5E7EB] bg-white p-3">
       <div className="flex items-center justify-between gap-2">
         <p className="min-w-0 truncate text-[12px] font-semibold">
           Shots
           {!shown && selected ? <span className="font-normal text-[#6B7280]"> · {selected.label}</span> : null}
         </p>
-        <button type="button" className="shrink-0 text-[11px] font-semibold text-[#6B7280]" onClick={() => setShown((v) => !v)}>
+        <button
+          type="button"
+          className="shrink-0 rounded-md px-1.5 py-1 text-[11px] font-semibold text-[#374151] hover:bg-[#F3F4F8]"
+          onClick={() => setShown((v) => !v)}
+        >
           {shown ? "Hide" : "Show"}
         </button>
       </div>
       {shown ? (
-        <div className="mt-2 flex gap-1 overflow-x-auto pb-1">
+        <div className="mt-2 flex flex-wrap gap-1.5 lg:max-h-[22rem] lg:overflow-y-auto lg:pr-1">
           {shots.map((s) => {
             const on = s.id === shotId;
+            const count = stills.filter((item) => item.url && !/\.mp4($|\?)/i.test(item.url) && editUsesShot(s, item)).length;
             return (
               <button
                 key={s.id}
                 type="button"
+                onMouseEnter={(e) => placeShot(s.id, e.currentTarget)}
+                onMouseLeave={() => setHoverId("")}
                 onClick={() => {
+                  setHoverId("");
                   onShot(s.id);
                   setPopId(s.id);
                 }}
                 className={cn(
-                  "shrink-0 rounded-full px-2 py-0.5 text-[11px] font-semibold",
-                  on ? "bg-[#111827] text-white" : "bg-[#F3F4F8] text-[#374151]",
+                  "max-w-full rounded-full px-2.5 py-1 text-left text-[11px] font-semibold leading-snug break-words",
+                  on
+                    ? "bg-[#111827] text-white"
+                    : s.nsfw
+                      ? "bg-[#FDF2F4] text-[#374151] hover:bg-[#FCE7EB]"
+                      : "bg-[#F3F4F8] text-[#374151] hover:bg-[#E8EAEF]",
                 )}
               >
                 {s.label}
                 {s.nsfw ? " · 18+" : ""}
+                {count ? ` · ${count}` : ""}
               </button>
             );
           })}
         </div>
       ) : null}
+      {hoverShot && hoverBox
+        ? createPortal(
+            <div
+              className="pointer-events-none fixed z-50 w-[220px] overflow-hidden rounded-xl border border-[#E5E7EB] bg-white shadow-lg"
+              style={{ top: hoverBox.top, left: hoverBox.left }}
+            >
+              {hoverPhoto ? (
+                // eslint-disable-next-line @next/next/no-img-element
+                <img src={thumbSrc(hoverPhoto.url, 480)} alt="" className="aspect-[3/4] w-full object-cover" />
+              ) : (
+                <div className="aspect-[3/4] w-full bg-[#F3F4F8] p-3 text-[12px] leading-snug text-[#4B5563]">
+                  Belum ada foto dari shot ini.
+                </div>
+              )}
+              <div className="space-y-1 p-2 text-[11px] leading-snug">
+                <p className="font-semibold text-[#111827]">
+                  {hoverShot.label}
+                  {hoverShot.nsfw ? " · 18+" : ""}
+                  {hoverPhotos.length ? ` · ${hoverPhotos.length}` : ""}
+                </p>
+                {hoverLine ? <p className="text-[#4B5563]">{hoverLine}</p> : null}
+              </div>
+            </div>,
+            document.body,
+          )
+        : null}
       {shot ? (
         <div className="fixed inset-0 z-50 flex items-end justify-center bg-black/40 p-4 sm:items-center" onClick={() => setPopId("")}>
           <div
@@ -2033,7 +2190,7 @@ function PresetPicker({
     <div className="rounded-xl border border-[#FECACA] bg-[#FFF7ED]/30 p-3">
       <p className="text-[12px] font-semibold">Presets</p>
       <p className="mt-0.5 text-[11px] leading-snug text-[#9CA3AF]">
-        Delapan blok. Satu pilihan per blok, isinya cuma arti blok itu. Adult 18+ tetap di bawah.
+        Satu pilihan per blok. Isinya cuma bagian itu. Adult 18+ di paling bawah.
       </p>
       <div className="mt-2 space-y-2">
         {categories.map((cat) => {
@@ -2492,8 +2649,8 @@ function GenerateImageCanvas({
             <p className="text-[11px] text-[#6B7280]">
               {imageMode === "chat"
                 ? shotId
-                  ? "Shot mengunci 8 blok. Chip diabaikan. Adult 18+ tetap di daftar Presets."
-                  : "Chip mengisi bloknya. Delapan judul dikirim apa adanya. Adult 18+ tetap di Presets."
+                  ? "Shot yang kepilih yang dipakai. Chip di sini nggak ikut. Adult 18+ tetap kelihatan."
+                  : "Satu chip per blok. Yang kepilih masuk ke prompt. Adult 18+ tetap di bawah."
                 : skipRevamp
                   ? "Paid model — prompt as written."
                   : "Long JSON is trimmed on Generate."}
@@ -3196,7 +3353,7 @@ function ProductPane({
           )}
         </div>
         {skuHint ? <p className="mt-1 text-[11px] font-medium text-[#E11D48]">{skuHint}</p> : null}
-        <div className="mt-1.5 grid grid-cols-6 gap-1.5">
+        <div className="mt-1.5 grid w-full grid-cols-3 gap-1.5 sm:max-w-[48rem] sm:grid-cols-6">
           {Array.from({ length: skuMax }, (_, i) => (
             <div key={i} className="relative">
               {products[i] ? (

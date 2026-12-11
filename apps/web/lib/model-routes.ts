@@ -24,6 +24,7 @@ const PROVIDER_NAME: Record<ApiProviderId | "comfy", string> = {
   xai: "xAI Grok Imagine",
   higgsfield: "Higgsfield",
   meta: "Meta Muse",
+  gemini: "Google Gemini",
 };
 
 /** Preference order. First keyed provider wins unless via is pinned. */
@@ -41,7 +42,7 @@ export const MODEL_ROUTES: Record<string, Array<ApiProviderId | "comfy">> = {
   "muse-image-1.0": ["meta"],
   "qwen-image-3.0": ["dashscope"],
   "reactor": ["comfy"],
-  "nano-banana": [],
+  "nano-banana": ["gemini"],
   "seedance-2-5": ["higgsfield", "wavespeed", "byteplus"],
   "seedance-2-5-extend": ["higgsfield"],
   "kling-3-0-std": ["higgsfield"],
@@ -60,14 +61,6 @@ export const MODEL_ROUTES: Record<string, Array<ApiProviderId | "comfy">> = {
   "qwen-image-2.1": ["comfy"],
   "qwen-image-2.1-gguf": ["comfy"],
   "qwen-image-2.1-viggle": ["comfy"],
-  "minimax-h3": ["comfy"],
-  "minimax-h3-long": ["comfy"],
-  "minimax-h3-r2v": ["comfy"],
-  "minimax-h3-nude": ["comfy"],
-  "minimax-h3-r2v-nude": ["comfy"],
-  "wan22-5b": ["comfy"],
-  "ltx2-19b": ["comfy"],
-  "hyvideo15-480": ["comfy"],
   "ffmpeg-4k": ["comfy"],
 };
 
@@ -86,7 +79,7 @@ const WIRED: Record<string, Array<ApiProviderId | "comfy">> = {
   "muse-image-1.0": ["meta"],
   "qwen-image-3.0": ["dashscope"],
   "reactor": ["comfy"],
-  "nano-banana": [],
+  "nano-banana": ["gemini"],
   "seedance-2-5": ["higgsfield"],
   "seedance-2-5-extend": ["higgsfield"],
   "kling-2-6": ["kling"],
@@ -129,6 +122,7 @@ export const MODEL_SLUG: Partial<Record<string, Partial<Record<ApiProviderId, st
   "kling-image-omni": { kling: "kling-v3-omni" },
   "kolors-virtual-try-on": { kling: "kolors-virtual-try-on-v1-5" },
   "grok-imagine-video": { xai: "grok-imagine-video-1.5" },
+  "nano-banana": { gemini: "gemini-nano-banana-2.1" },
 };
 
 export function routesFor(modelId: string): Array<ApiProviderId | "comfy"> {

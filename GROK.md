@@ -30,6 +30,8 @@ Moat is not the model. Moat is Product + Character + Creative DNA + Distribution
 9. NVIDIA software is a free acceleration / capture / encode layer. It is not an official unlimited NVIDIA generator.
 10. Commercial output must use license-safe checkpoints (example: Flux Schnell / Flux.2 Klein / Qwen / Wan Apache 2.0). Flux Dev is non-commercial unless separately licensed.
 
+Affiliate skill pack (MIT, Affitor): `.grok/skills/affiliate-skills/`. When that pack conflicts with this file, follow `.grok/skills/aioscreator-affiliate/SKILL.md`.
+
 ---
 
 ## NVIDIA stack (locked, Sep 2026)

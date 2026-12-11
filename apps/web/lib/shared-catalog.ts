@@ -2,6 +2,7 @@ import { randomUUID } from "node:crypto";
 import fs from "node:fs";
 import path from "node:path";
 import { getProgramTag, getShopeeMarkets, type ShopeeMarket } from "./affiliate-programs";
+import { isPublishedListingBasis, isResultClaim, marketplaceListingBasis } from "./fact-evidence";
 import { dataRoot, ensureDataDirs } from "./paths";
 import { skuIdentityUrl } from "./product-import";
 import { listProducts, type Product } from "./products";
@@ -141,6 +142,8 @@ export type FactProvenance = {
   reviewBasis?: string | null;
   /** source_appearance is the creator's own look or experience, not a SKU property. */
   claimClass?: "source_appearance" | "sku_property";
+  /** Operator confirmed this spoken line for the SKU. */
+  acceptedForSku?: boolean;
 };
 
 export type CatalogFact = {
@@ -416,9 +419,10 @@ function migrateProduct(db: Db, product: CatalogProduct) {
       });
     }
   }
-  pushFact(db, { skuId: sku.id, kind: "LISTING", statement: product.title || "", state: "EXTRACTED", sourceLevel: "LISTING" });
+  const basis = marketplaceListingBasis(product.provider);
+  pushFact(db, { skuId: sku.id, kind: "LISTING", statement: product.title || "", state: "CONFIRMED", sourceLevel: "LISTING", sourceType: "listing", reviewBasis: basis });
   for (const feature of product.features || []) {
-    pushFact(db, { skuId: sku.id, kind: "LISTING", statement: feature, state: "EXTRACTED", sourceLevel: "LISTING" });
+    pushFact(db, { skuId: sku.id, kind: "LISTING", statement: feature, state: "CONFIRMED", sourceLevel: "LISTING", sourceType: "listing", reviewBasis: basis });
   }
   syncMedia(db, sku.id, product);
   db.legacy.push({ productId: product.id, familyId: family.id, skuId: sku.id, listingId });
@@ -436,8 +440,9 @@ function syncExisting(db: Db, product: CatalogProduct) {
     if (family) family.label = next;
   }
   if (product.category && sku.category === "Uncategorized") sku.category = product.category;
+  const basis = marketplaceListingBasis(product.provider);
   for (const feature of product.features || []) {
-    pushFact(db, { skuId: sku.id, kind: "LISTING", statement: feature, state: "EXTRACTED", sourceLevel: "LISTING" });
+    pushFact(db, { skuId: sku.id, kind: "LISTING", statement: feature, state: "CONFIRMED", sourceLevel: "LISTING", sourceType: "listing", reviewBasis: basis });
   }
   syncMedia(db, sku.id, product);
 }
@@ -687,16 +692,64 @@ export function withdrawSourceAppearanceClaim(factId: string) {
   return { fact, sku, changed: true };
 }
 
+export function applyListingConfirmations(skuId: string, rows: { factId: string; basis: string }[]) {
+  const db = readSharedCatalog();
+  const sku = requireSku(db, skuId);
+  let confirmed = 0;
+  for (const row of rows) {
+    const fact = db.facts.find((item) => item.id === row.factId && item.skuId === sku.id);
+    const basis = (fact?.reviewBasis || "").trim();
+    if (!fact || fact.state === "REJECTED" || fact.state === "CONFLICTED") continue;
+    if (fact.provenance?.referenceId) continue;
+    if (fact.state === "CONFIRMED" && isPublishedListingBasis(basis)) continue;
+    if (fact.state !== "EXTRACTED" && fact.state !== "CONFIRMED") continue;
+    const note = (row.basis || "").replace(/\s+/g, " ").trim();
+    if (fact.provenance?.claimClass === "source_appearance" || /\b(my skin|glowing|glowy|hasilnya|kulit saya)\b/i.test(fact.statement)) continue;
+    if (note.length < 8) continue;
+    if (isResultClaim(fact.statement) && !isPublishedListingBasis(note) && !/\b(measured|study|lab)\b/i.test(note)) continue;
+    fact.audit = [...(fact.audit || []), { at: now(), from: fact.state, to: "CONFIRMED", note }];
+    fact.state = "CONFIRMED";
+    fact.reviewBasis = note;
+    confirmed += 1;
+  }
+  if (confirmed) {
+    sku.revision += 1;
+    writeFile(db);
+  }
+  return { confirmed, sku, db };
+}
+
 export function confirmCatalogFact(factId: string, basis?: string) {
   const db = readSharedCatalog();
   const fact = db.facts.find((row) => row.id === factId);
   if (!fact) throw new Error("Fact not found");
   const note = (basis || "").replace(/\s+/g, " ").trim();
-  if (fact.provenance?.claimClass === "source_appearance" || /\b(my skin|glowing|glowy|hasilnya|kulit saya)\b/i.test(fact.statement)) {
-    throw new Error("This is a source testimonial. Confirming the words does not make it this SKU's result.");
+  const testimonial = fact.provenance?.claimClass === "source_appearance" || /\b(my skin|glowing|glowy|hasilnya|kulit saya)\b/i.test(fact.statement);
+  if (note.length < 8) throw new Error(testimonial ? "Write why this quote stays on file." : "Record what you compared before confirming this for the SKU.");
+  if (testimonial) {
+    fact.audit = [...(fact.audit || []), { at: now(), from: fact.state, to: "CONFIRMED", note: `Source quote kept. ${note}` }];
+    fact.state = "CONFIRMED";
+    fact.reviewBasis = note;
+    const prior = fact.provenance;
+    fact.provenance = {
+      referenceId: prior?.referenceId || "",
+      assetId: prior?.assetId ?? null,
+      analysisVersion: prior?.analysisVersion || 0,
+      sourceUrl: prior?.sourceUrl ?? null,
+      evidence: prior?.evidence || "",
+      sourceKind: prior?.sourceKind || "spoken",
+      startSec: prior?.startSec ?? null,
+      endSec: prior?.endSec ?? null,
+      reviewBasis: note,
+      claimClass: "source_appearance",
+      acceptedForSku: true,
+    };
+    const sku = requireSku(db, fact.skuId);
+    sku.revision += 1;
+    writeFile(db);
+    return { fact, sku, db };
   }
-  if (note.length < 8) throw new Error("Record what you compared before confirming this for the SKU.");
-  if (/\d+(?:\.\d+)?\s*%/.test(fact.statement) && !/\b(measured|study|lab)\b/i.test(note)) {
+  if (isResultClaim(fact.statement) && !/\b(measured|study|lab)\b/i.test(note)) {
     throw new Error("A numeric result needs the measurement evidence before it can be confirmed for this SKU.");
   }
   fact.audit = [...(fact.audit || []), { at: now(), from: fact.state, to: "CONFIRMED", note }];

@@ -198,7 +198,7 @@ export function StudioCanvas() {
             if (n.data?.kind !== "motion" && n.data?.kind !== "video") return n;
             const copy = ["kling-2-6", "kling-3-0", "dreamactor-v2"].includes(n.data.engineId || "");
             if (!copy && n.data.engineId) return n;
-            return { ...n, data: { ...n.data, engineId: "minimax-h3", resolution: n.data.resolution || "480p" } };
+            return { ...n, data: { ...n.data, engineId: "wan-3-0-std", resolution: n.data.resolution || "720p" } };
           }),
         );
       }

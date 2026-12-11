@@ -439,6 +439,21 @@ function shopeeCdn(url: string) {
   return "https://down-id.img.susercontent.com/file/";
 }
 
+function shopeeQueryImages(raw: string) {
+  let url: URL;
+  try {
+    url = new URL(raw.trim());
+  } catch {
+    return [];
+  }
+  const ids = (url.searchParams.get("image_ids") || "")
+    .split(",")
+    .map((id) => id.trim().toLowerCase())
+    .filter((id) => /^[a-z0-9-]{8,}$/.test(id));
+  const cdn = shopeeCdn(raw);
+  return [...new Set(ids)].map((id) => `${cdn}${id}`);
+}
+
 function shopeeImages(html: string, pageUrl: string) {
   const ids: string[] = [];
   const seen = new Set<string>();
@@ -634,8 +649,9 @@ export async function previewListingImport(raw: string): Promise<{
       if (tag) title = decode(tag[1].replace(/\s+/g, " ").trim());
     }
     title = title.replace(/\s*[|·]\s*Shopee.*$/i, "").replace(/^Jual\s+/i, "").trim();
-    if (junkTitle(title)) title = titleFromShopeeSlug(pageUrl) || "";
-    const image = html ? (og(html, "og:image") || shopeeImages(html, pageUrl)[0] || "") : "";
+    if (junkTitle(title)) title = titleFromShopeeSlug(sourceUrl) || titleFromShopeeSlug(pageUrl) || "";
+    const pasted = shopeeQueryImages(sourceUrl);
+    const image = pasted[0] || (html ? (og(html, "og:image") || shopeeImages(html, pageUrl)[0] || "") : "");
     const extracted = Boolean(title) && !junkTitle(title) && !/^https?:\/\//i.test(title);
     return { extracted, sourceUrl, title: extracted ? title : "", image, seller: ld?.brand || "", variantQuery, error: extracted ? "" : "The page did not yield a title. The link can stay saved for review." };
   } catch (err) {
@@ -686,6 +702,7 @@ export async function importProductFromUrl(raw: string): Promise<Product> {
     }
     title = title.replace(/\s*[|·]\s*Shopee.*$/i, "").replace(/^Jual\s+/i, "").trim();
     const imgs = [
+      ...shopeeQueryImages(raw),
       ...(ld?.images || []),
       ...amazonImages(html),
       ...shopeeImages(html, parsed.sourceUrl),
@@ -716,7 +733,7 @@ export async function importProductFromUrl(raw: string): Promise<Product> {
     }
   }
 
-  if (junkTitle(title)) title = titleFromAmazonSlug(parsed.sourceUrl) || titleFromShopeeSlug(parsed.sourceUrl) || title;
+  if (junkTitle(title)) title = titleFromAmazonSlug(parsed.sourceUrl) || titleFromShopeeSlug(raw) || titleFromShopeeSlug(parsed.sourceUrl) || title;
   if (junkTitle(title)) {
     const id = parsed.providerProductId;
     title =

@@ -2,6 +2,7 @@
 
 import { useEffect, useMemo, useState } from "react";
 import { Btn, inputClass, Page, Pill, Surface, TextLink } from "@/components/ui";
+import { AFFILIATE_DISCLOSURE } from "@/lib/affiliate-skill";
 
 type Account = { id: string; platform: string; accountName: string; handle?: string; connectionState: string; hasToken: boolean };
 type Media = { url: string; label: string };
@@ -66,6 +67,8 @@ export default function CalendarPage() {
   const [characterId, setCharacterId] = useState("");
   const [mediaUrl, setMediaUrl] = useState("");
   const [caption, setCaption] = useState("");
+  const [commercial, setCommercial] = useState(true);
+  const [disclosure, setDisclosure] = useState(AFFILIATE_DISCLOSURE);
   const [title, setTitle] = useState("");
   const [tags, setTags] = useState("");
   const [privacy, setPrivacy] = useState("private");
@@ -164,6 +167,8 @@ export default function CalendarPage() {
           characterId: characterId || undefined,
           mediaUrl,
           caption,
+          commercial,
+          disclosure: commercial ? disclosure.trim() : "",
           title,
           tags: wantsYoutube ? tags : undefined,
           privacy: wantsYoutube ? privacy : undefined,
@@ -354,6 +359,16 @@ export default function CalendarPage() {
             Caption
             <textarea className={inputClass} rows={3} value={caption} onChange={(e) => setCaption(e.target.value)} />
           </label>
+          <label className="flex items-center gap-2 text-[13px] font-semibold md:col-span-2">
+            <input type="checkbox" checked={commercial} onChange={(e) => setCommercial(e.target.checked)} />
+            Affiliate post
+          </label>
+          {commercial ? (
+            <label className="text-[11px] font-semibold tracking-[0.16em] text-[#6B7280] md:col-span-2">
+              Disclosure
+              <textarea className={inputClass} rows={2} value={disclosure} onChange={(e) => setDisclosure(e.target.value)} />
+            </label>
+          ) : null}
           {wantsYoutube || selected.some((a) => a.platform === "pinterest") ? (
             <label className="text-[11px] font-semibold tracking-[0.16em] text-[#6B7280]">
               Title
@@ -413,7 +428,7 @@ export default function CalendarPage() {
           ) : null}
           {boardsNote ? <p className="text-[12px] text-[#B91C1C] md:col-span-2">{boardsNote}</p> : null}
           <div className="md:col-span-2">
-            <Btn type="submit" disabled={busy === "create" || accountIds.length === 0 || (wantBoard && !boardId)}>
+            <Btn type="submit" disabled={busy === "create" || accountIds.length === 0 || (wantBoard && !boardId) || (approve && commercial && !disclosure.trim())}>
               {busy === "create" ? "Saving…" : "Add to calendar"}
             </Btn>
           </div>

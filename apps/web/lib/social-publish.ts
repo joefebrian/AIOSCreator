@@ -1,5 +1,6 @@
 import fs from "node:fs";
 import path from "node:path";
+import { withDisclosure } from "./affiliate-skill";
 import { ensureDataDirs, mediaUrlToPath } from "./paths";
 import { listPublications, type Publication, updatePublication } from "./publications";
 import { canStripAiMarks, stripAiMarksForDownload } from "./strip-ai-marks";
@@ -157,7 +158,7 @@ async function publishYoutube(account: SocialAccount, post: Publication): Promis
     .slice(0, 15);
   const snippet = {
     title: (post.title || post.caption || "Short").slice(0, 100),
-    description: [post.caption, post.disclosure].filter(Boolean).join("\n\n").slice(0, 5000),
+    description: withDisclosure(post.caption, post.disclosure || "", 5000),
     categoryId: post.categoryId || "22",
     ...(tags.length ? { tags } : {}),
   };
@@ -239,7 +240,7 @@ async function publishTiktokInbox(account: SocialAccount, post: Publication): Pr
 
 async function publishX(account: SocialAccount, post: Publication): Promise<string> {
   if (!account.accessToken) throw new Error("X not connected");
-  const text = (post.caption || post.title || "").slice(0, 280);
+  const text = withDisclosure(post.caption || post.title || "", post.disclosure || "", 280);
   if (!text) throw new Error("X needs a caption");
   const res = await fetch("https://api.twitter.com/2/tweets", {
     method: "POST",
@@ -336,7 +337,7 @@ async function publishPinterest(account: SocialAccount, post: Publication): Prom
     body: JSON.stringify({
       board_id: boardId,
       title: (post.title || post.caption || "CreatorOS").slice(0, 100),
-      description: (post.caption || "").slice(0, 500),
+      description: withDisclosure(post.caption || "", post.disclosure || "", 500),
       media_source: { source_type: "image_base64", content_type: contentType, data },
     }),
   });

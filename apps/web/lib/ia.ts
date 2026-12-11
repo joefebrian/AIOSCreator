@@ -49,7 +49,7 @@ export const IA: Record<string, { title: string; note: string }> = {
   },
   "/create/short-drama": {
     title: "ShortDrama",
-    note: "Script → shots → still → I2V → stitch. Jellyfish-style board on CreatorOS engines. Huobao not vendored (CC-BY-NC-SA).",
+    note: "Script → numbered plates → 15s episode timeline → extend or stitch. Seedance 2.5 sends existing plates (up to 8) plus extend. Not a nine-image upload.",
   },
   "/distribute/calendar": {
     title: "Calendar",

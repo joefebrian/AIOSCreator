@@ -6,6 +6,7 @@ import { useEffect, useMemo, useRef, useState } from "react";
 import { CommercialContextPicker, type CommercialSelection } from "@/components/commerce/CommercialContextPicker";
 import { Btn } from "@/components/ui";
 import { CAMPAIGN_ANGLES, CAMPAIGN_ANGLE_LABELS } from "@/lib/campaign-angles";
+import { draftCampaignHook } from "@/lib/affiliate-skill";
 import { thumbSrc } from "@/lib/media-url";
 import { cn } from "@/lib/cn";
 
@@ -690,6 +691,15 @@ export default function CampaignsPage() {
               placeholder="Note, for example 15 seconds"
               className="h-8 min-w-0 flex-1 rounded-lg border border-[#E6E8EE] px-3 text-[12px] outline-none"
             />
+            {variable === "hook" ? (
+              <button
+                type="button"
+                onClick={() => setExperimentNote(draftCampaignHook(open.angle, open.products[0]?.title || ""))}
+                className="h-8 rounded-lg border border-[#E6E8EE] px-3 text-[12px]! leading-none! font-semibold! text-[#111827]"
+              >
+                Draft hook
+              </button>
+            ) : null}
             <button type="submit" disabled={busy === "experiment"} className="h-8 rounded-lg bg-[#111827] px-3 text-[12px]! leading-none! font-semibold! text-white disabled:opacity-40">
               Add
             </button>

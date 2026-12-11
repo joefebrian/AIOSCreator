@@ -119,7 +119,7 @@ export function ProductPicker({
         className="mt-2 h-8 w-full rounded-full bg-[#F3F4F8] px-3 text-[12px] text-[#111827] outline-none placeholder:text-[#9CA3AF]"
       />
       {categories.length > 1 ? (
-        <div className="mt-2 flex gap-1 overflow-x-auto pb-0.5 [-ms-overflow-style:none] [scrollbar-width:none] [&::-webkit-scrollbar]:hidden">
+        <div className="mt-2 flex flex-wrap gap-1" role="group" aria-label="Category">
           <button
             type="button"
             onClick={() => setCat("All")}
@@ -147,7 +147,7 @@ export function ProductPicker({
         </div>
       ) : null}
       {visible.length ? (
-        <div className="mt-3 grid max-h-72 grid-cols-6 gap-x-1.5 gap-y-2 overflow-y-auto pr-0.5">
+        <div className="mt-3 grid max-h-72 grid-cols-[repeat(auto-fill,minmax(7rem,8.5rem))] gap-x-1.5 gap-y-2 overflow-y-auto pr-0.5">
           {visible.map((g) => {
             const picked = g.images.find((t) => selected.has(t.url));
             const cover = picked || g.images[0];
@@ -195,7 +195,7 @@ export function ProductPicker({
                   ) : null}
                 </div>
                 {open ? (
-                  <div className="col-span-6 flex gap-1 overflow-x-auto pb-0.5">
+                  <div className="col-span-full flex gap-1 overflow-x-auto pb-0.5">
                     {g.images.map((t) => {
                       const shot = selected.has(t.url);
                       return (

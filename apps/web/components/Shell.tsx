@@ -20,7 +20,13 @@ function readNavHidden() {
 }
 
 const GROUPS: { label: string; items: { href: string; label: string }[] }[] = [
-  { label: "", items: [{ href: "/", label: "Home" }] },
+  {
+    label: "",
+    items: [
+      { href: "/", label: "Home" },
+      { href: "/create/video", label: "Video" },
+    ],
+  },
   {
     label: "Intelligence",
     items: [
@@ -41,6 +47,7 @@ const GROUPS: { label: string; items: { href: string; label: string }[] }[] = [
     label: "UGC Generator",
     items: [
       { href: "/create/ugc-factory", label: "UGC Factory" },
+      { href: "/create/ugc-generator/carousel", label: "UGC Carousel" },
       { href: "/create/ugc-generator/fashion", label: "Fashion Motion" },
     ],
   },
@@ -158,6 +165,7 @@ export function Shell({ children }: { children: React.ReactNode }) {
   const affiliatePrograms = path === "/commerce/programs";
   const campaigns = path === "/commerce/campaigns";
   const motionBoard = path === "/create/motion";
+  const freestyle = path === "/create/video";
   const characterWorkspace = /^\/create\/characters\/(?!new$)[^/]+/.test(path);
   const [menu, setMenu] = useState(false);
   const [navHidden, setNavHidden] = useState(false);
@@ -230,7 +238,7 @@ export function Shell({ children }: { children: React.ReactNode }) {
         <main className={cn("min-h-0 min-w-0 flex-1", studio ? "h-full overflow-hidden bg-[#0e1014]" : "overflow-y-auto bg-[#F3F4F8]")}>
           {children}
         </main>
-        {studio || characterWorkspace || factory || productCatalog || affiliatePrograms || campaigns || motionBoard ? null : (
+        {studio || characterWorkspace || factory || productCatalog || affiliatePrograms || campaigns || motionBoard || freestyle ? null : (
           <div className="hidden h-full shrink-0 xl:block">
             <Inspector />
           </div>

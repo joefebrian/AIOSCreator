@@ -56,6 +56,7 @@ type Fact = {
     endSec?: number | null;
     reviewBasis?: string | null;
     claimClass?: string | null;
+    acceptedForSku?: boolean | null;
   } | null;
 };
 type Media = { id: string; skuId: string; role: string; url: string };
@@ -173,7 +174,7 @@ export function ProductDetail({
   onBack: () => void;
 }) {
   const [catalog, setCatalog] = useState<Catalog | null>(null);
-  const [tab, setTab] = useState<(typeof TABS)[number][0]>("markets");
+  const [tab, setTab] = useState<(typeof TABS)[number][0]>("overview");
   const [rowEditor, setRowEditor] = useState<{ marketId: string; mode: "listing" | "affiliate" | "scroll" } | null>(null);
   const [expandedMarket, setExpandedMarket] = useState("");
   const [error, setError] = useState("");
@@ -222,6 +223,11 @@ export function ProductDetail({
     setEditingBrand(false);
     setBrandError("");
   }, [productId, brand]);
+
+  useEffect(() => {
+    if (openReferences) return;
+    setTab("overview");
+  }, [productId, openReferences]);
 
   useEffect(() => {
     if (!openReferences) return;

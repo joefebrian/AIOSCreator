@@ -11,6 +11,7 @@ const nextConfig: NextConfig = {
   ],
   experimental: {
     serverActions: { bodySizeLimit: "128mb" },
+    proxyClientMaxBodySize: "128mb",
   },
   async redirects() {
     return [

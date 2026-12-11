@@ -42,6 +42,7 @@ const TOPUP: Record<string, string> = {
   lmstudio: "Local RAM/CPU — no top-up",
   voicestudio: "Local VoiceStudio — no top-up",
   wavespeed: "wavespeed.ai (not wired)",
+  gemini: "aistudio.google.com → API keys / billing",
 };
 
 function keyed(id: ApiProviderId) {
@@ -147,14 +148,14 @@ export function buildStack() {
       id: "i2v",
       job: "UGC 5s clip (no drive)",
       where: "UGC Factory",
-      model: "MiniMax H3 I2V",
-      modelId: "minimax-h3",
-      provider: "Local Comfy",
-      providerId: "comfy",
-      cost: "GPU only",
-      topup: TOPUP.comfy,
-      ready: engines.find((e) => e.id === "minimax-h3")?.status === "ready",
-      note: "Factory still → 5s. Waits if another GPU job is running.",
+      model: "Wan 3.0 Standard",
+      modelId: "wan-3-0-std",
+      provider: "Alibaba Model Studio",
+      providerId: "dashscope",
+      cost: "std ~$0.07/s",
+      topup: TOPUP.dashscope,
+      ready: engines.find((e) => e.id === "wan-3-0-std")?.status === "ready",
+      note: "Cloud I2V. Local 3060 video weights were removed.",
     },
     {
       id: "vo",
@@ -221,6 +222,14 @@ export function buildStack() {
       topup: TOPUP.comfy,
       ready: true,
       note: "One GPU owner. VO waits.",
+    },
+    {
+      id: "gemini",
+      name: "Google Gemini",
+      for: "Nano Banana 2.1 stills",
+      topup: TOPUP.gemini,
+      ready: keyed("gemini"),
+      note: "gemini-nano-banana-2.1. 1K ~$0.034. Paid tier. Free quota is 0.",
     },
     {
       id: "meta",
