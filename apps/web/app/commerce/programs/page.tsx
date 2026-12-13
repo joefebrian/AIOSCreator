@@ -4,7 +4,7 @@ import Link from "next/link";
 import { useEffect, useState } from "react";
 import { cn } from "@/lib/cn";
 
-type ShopeeMarkets = { id?: string; my?: string; th?: string; sg?: string };
+type ShopeeMarkets = { id?: string; my?: string; th?: string; sg?: string; ph?: string };
 
 type Program = {
   id: string;
@@ -22,6 +22,7 @@ const SHOPEE_FIELDS: { id: keyof ShopeeMarkets; label: string }[] = [
   { id: "my", label: "Malaysia" },
   { id: "th", label: "Thailand" },
   { id: "sg", label: "Singapore" },
+  { id: "ph", label: "Philippines" },
 ];
 
 type Involve = { hasKey: boolean; hasSecret: boolean; offerMy: number; offerTh: number };
@@ -107,6 +108,7 @@ export default function ProgramsPage() {
                 my: draft["shopee.my"] || "",
                 th: draft["shopee.th"] || "",
                 sg: draft["shopee.sg"] || "",
+                ph: draft["shopee.ph"] || "",
               }
             : { id, tag: draft[id] || "" },
         ),

@@ -46,7 +46,7 @@ const TOPUP: Record<string, string> = {
 };
 
 function keyed(id: ApiProviderId) {
-  return listApiAccounts().some((a) => a.providerId === id && a.apiKey && a.status !== "dead");
+  return listApiAccounts().some((a) => a.providerId === id && a.ready);
 }
 
 export function buildStack() {

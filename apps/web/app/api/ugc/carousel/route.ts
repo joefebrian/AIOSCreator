@@ -10,12 +10,15 @@ import { carouselSpent, ensureBrands, listStarters, renderCarousel, topHooks } f
 export const runtime = "nodejs";
 export const dynamic = "force-dynamic";
 
-export async function GET() {
+export async function GET(req: Request) {
+  const registry = path.join(dataRoot(), "db", "ugc-v3-carousels.json");
+  const jobs = fs.existsSync(registry) ? JSON.parse(fs.readFileSync(registry, "utf8")) : [];
+  if (new URL(req.url).searchParams.has("archive")) {
+    return NextResponse.json({ jobs: jobs.filter((entry: { id: string }) => !fs.existsSync(path.join(dataRoot(), "media", "ugc-v3", "carousel", entry.id, "batch.json"))) });
+  }
   const brands = ensureBrands();
   const comfy = await comfyStatus().catch(() => ({ ok: false, error: "ComfyUI mati" }));
   const museReady = hasApiProvider("meta");
-  const registry = path.join(dataRoot(), "db", "ugc-v3-carousels.json");
-  const jobs = fs.existsSync(registry) ? JSON.parse(fs.readFileSync(registry, "utf8")) : [];
   return NextResponse.json({
     starters: listStarters().map((starter) => ({
       id: starter.id,
@@ -63,7 +66,7 @@ export async function POST(req: Request) {
   if (body.engineId?.startsWith("seedream")) {
     return NextResponse.json({ error: "Seedream lewat BytePlus. Plan-nya belum aktif, jadi sesi ini tidak memanggilnya." }, { status: 400 });
   }
-  if (!body.engineId || !body.starterId || !body.brandId || !body.characterId) {
+  if (!body.engineId || !body.starterId || !body.brandId || ((!body.peopleMode || body.peopleMode === "face") && !body.characterId)) {
     return NextResponse.json({ error: "Pilih starter, brand, creator, dan model gambar." }, { status: 400 });
   }
   const starter = listStarters().find((row) => row.id === body.starterId);
@@ -73,7 +76,7 @@ export async function POST(req: Request) {
     const result = await renderCarousel({
       starter,
       brand,
-      characterId: body.characterId,
+      characterId: body.characterId || "",
       engineId: body.engineId,
       peopleMode: body.peopleMode || "face",
       reason: "Model dipilih di halaman.",

@@ -219,4 +219,4 @@ export async function intelligenceBoard(region = "ID") {
 }
 
 export type IntelligenceBoard = Awaited<ReturnType<typeof intelligenceBoard>>;
-export type { SavedHook };
+export type { SavedHook } from "./intelligence";

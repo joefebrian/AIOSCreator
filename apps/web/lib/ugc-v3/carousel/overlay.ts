@@ -34,18 +34,20 @@ function escape(text: string) {
 }
 
 function wrap(text: string, max: number) {
-  const words = text.split(/\s+/).filter(Boolean);
+  const words = new Intl.Segmenter("th", { granularity: "word" });
+  const letters = new Intl.Segmenter("th", { granularity: "grapheme" });
   const lines: string[] = [];
   let line = "";
-  for (const word of words) {
-    const next = line ? `${line} ${word}` : word;
-    if (next.length > max && line) {
-      lines.push(line);
-      line = word;
-    } else line = next;
+  const flush = () => { if (line.trim()) lines.push(line.trim()); line = ""; };
+  for (const { segment } of words.segment(text)) {
+    if ((line + segment).length > max) flush();
+    for (const { segment: char } of letters.segment(segment)) {
+      if ((line + char).length > max) flush();
+      if (line || char.trim()) line += char;
+    }
   }
-  if (line) lines.push(line);
-  return lines.slice(0, 4);
+  flush();
+  return lines;
 }
 
 export type OverlayAlign = "left" | "center" | "right";
@@ -64,9 +66,10 @@ export function textSvg(opts: {
   emoji?: string;
 }) {
   const body = opts.emoji ? `${opts.text} ${opts.emoji}`.trim() : opts.text;
-  const lines = wrap(body, opts.aspect === "4:5" ? 28 : 22);
+  const requested = Math.min(0.06, Math.max(0.032, opts.size || 0.046));
+  const lines = wrap(body, Math.floor((opts.aspect === "4:5" ? 1.2 : 1.1) / requested));
   const minSize = Math.round(opts.width * 0.032);
-  const size = Math.max(minSize, Math.round(opts.width * (opts.size || (lines.length > 2 ? 0.04 : 0.046))));
+  const size = Math.max(minSize, Math.round(opts.width * (opts.size ? requested : lines.length > 2 ? 0.04 : 0.046)));
   const topBan = opts.aspect === "9:16" ? 0.14 : 0.06;
   const bottomBan = opts.aspect === "9:16" ? 0.2 : 0.08;
   const rightBan = opts.aspect === "9:16" ? 0.12 : 0.06;
@@ -95,13 +98,13 @@ export function textSvg(opts: {
     ? `<rect x="${x}" y="${boxY}" width="${width}" height="${height}" rx="12" fill="${fill}" />`
     : "";
   const shadow = opts.style === "plain_white" ? ` filter="url(#s)"` : "";
-  const stroke = opts.style === "white_stroke" ? ` stroke="#111" stroke-width="${Math.max(4, Math.round(size * 0.07))}" paint-order="stroke"` : "";
+  const stroke = opts.style === "white_stroke" || opts.style === "plain_white" ? ` stroke="#111" stroke-width="${Math.max(4, Math.round(size * 0.07))}" paint-order="stroke"` : "";
   const tspans = lines.map((line, index) => `<tspan x="${textX}" dy="${index === 0 ? 0 : size * 1.25}">${escape(line)}</tspan>`).join("");
   return `<?xml version="1.0" encoding="UTF-8"?>
 <svg xmlns="http://www.w3.org/2000/svg" width="${opts.width}" height="${opts.height}">
   <defs><filter id="s"><feDropShadow dx="0" dy="2" stdDeviation="2" flood-color="#000" flood-opacity="0.45"/></filter></defs>
   ${rect}
-  <text${shadow}${stroke} x="${textX}" y="${yBase + size * 0.85}" text-anchor="${anchor}" font-family="TikTok Sans, Segoe UI Emoji, Arial" font-size="${size}" font-weight="700" fill="${ink}">${tspans}</text>
+  <text${shadow}${stroke} x="${textX}" y="${yBase + size * 0.85}" text-anchor="${anchor}" font-family="TikTok Sans, Noto Sans Thai, Segoe UI Emoji, Arial" font-size="${size}" font-weight="700" fill="${ink}">${tspans}</text>
 </svg>`;
 }
 

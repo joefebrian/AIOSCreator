@@ -157,6 +157,7 @@ export default function ProductsPage() {
     const url = new URL(window.location.href);
     if (url.searchParams.has("product")) {
       url.searchParams.delete("product");
+      url.searchParams.delete("tab");
       window.history.replaceState(null, "", url.pathname + url.search);
     }
     if (wasOpen) document.querySelector("main")?.scrollTo(0, 0);

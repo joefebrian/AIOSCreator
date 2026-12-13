@@ -1,3 +1,4 @@
+import { TARGET_MARKETS } from "./markets";
 import { RATE_CARDS } from "./cloud-rates";
 import { ageRangeLabel, estimateSpeechSec, parseCreatorLook, type CreatorLook } from "./factory-native-audio";
 import { FACTORY_RECIPES, type FactoryFamily } from "./ugc-factory-recipes";
@@ -510,13 +511,7 @@ export function productActionPlan(referenceNote: string, facts: string[]) {
   };
 }
 
-export const WIZARD_MARKETS = [
-  { id: "ID", label: "Indonesia", locale: "id-ID" },
-  { id: "MY", label: "Malaysia", locale: "ms-MY" },
-  { id: "SG", label: "Singapore", locale: "en-SG" },
-  { id: "TH", label: "Thailand", locale: "th-TH" },
-  { id: "US", label: "United States", locale: "en-US" },
-] as const;
+export const WIZARD_MARKETS = TARGET_MARKETS.map(({ id, label, locales }) => ({ id, label, locale: locales[0], locales }));
 
 export type BlueprintBeat = {
   start: number;
@@ -539,7 +534,7 @@ export function cleanMarketPack(value: unknown, primary: string): MarketBranch[]
     const known = WIZARD_MARKETS.find((item) => item.id === market);
     if (!known || market === home || out.some((item) => item.market === market)) continue;
     const requested = String((row && typeof row === "object" ? (row as { locale?: unknown }).locale : "") || "");
-    const locale = requested === "en-MY" && market === "MY" ? "en-MY" : known.locale;
+    const locale = known.locales.find((id) => id === requested) || known.locale;
     out.push({ market, locale });
   }
   return out;
@@ -726,6 +721,9 @@ export function localeLabel(locale: string) {
     "id-ID": "Indonesian",
     "en-SG": "English (Singapore)",
     "th-TH": "Thai",
+    "fil-PH": "Filipino",
+    "en-PH": "English (Philippines)",
+    "en-AU": "English (Australia)",
     "en-US": "English (United States)",
   };
   return labels[locale] || locale || "Language unset";

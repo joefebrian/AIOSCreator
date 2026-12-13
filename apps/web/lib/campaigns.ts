@@ -202,7 +202,7 @@ export function sendCampaignSelection(id: string) {
       idempotencyKey: `commerce-campaign:${campaign.id}:${productId}:${campaign.market}:${platform}:${campaign.angle}`,
       brief: campaign.angle ? `Format: ${campaign.angle}` : undefined,
     });
-    if ("error" in result && result.error) throw new Error(result.error);
+    if (!result.variants) throw new Error(result.error || "No campaign variants returned.");
     for (const variant of result.variants) sent.push({ id: variant.id, productId: variant.productId || productId, duplicate: Boolean(result.duplicate) });
   }
   return { sent, platform, characters: campaign.characterIds };

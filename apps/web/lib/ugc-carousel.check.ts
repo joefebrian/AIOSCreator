@@ -60,8 +60,8 @@ const edited = editCarouselLine(approved, "point-1", "Soft textured sides");
 check("an edit clears approval and prompts", !edited.approved && edited.slides.every((row) => row.stillPrompt === ""));
 
 const angled = setCarouselAngle(draft, "listicle");
-const cover = stillPromptFor(angled, { role: "cover" });
-const other = stillPromptFor({ ...angled, angle: "problem-aware" }, { role: "cover" });
+const cover = stillPromptFor(angled, { role: "cover", id: "cover" });
+const other = stillPromptFor({ ...angled, angle: "problem-aware" }, { role: "cover", id: "cover" });
 check("cover angle changes the still scene only", cover !== other && !cover.includes("Soft textured"));
 
 const short = buildCarouselDraft({

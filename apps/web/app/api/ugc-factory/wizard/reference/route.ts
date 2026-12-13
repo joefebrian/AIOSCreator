@@ -14,7 +14,7 @@ export async function POST(req: Request) {
     }
     const file = form.get("file");
     if (!(file instanceof File)) return NextResponse.json({ error: "Choose a video file." }, { status: 400 });
-    const saved = await addTemplateClip(file);
+    const saved = await addTemplateClip(file, form.get("localOnly") !== "true");
     return NextResponse.json(saved);
   } catch (err) {
     const message = err instanceof Error ? err.message : "Upload failed.";

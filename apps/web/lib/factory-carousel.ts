@@ -22,7 +22,7 @@ export type EligibleFact = { id: string; statement: string };
 export type ProductMedia = { id: string; url: string };
 
 export function eligibleSkuFacts(facts: EvidenceFact[], skuId: string): EligibleFact[] {
-  return facts.filter((fact) => fact.skuId === skuId && presentFact(fact).eligible).map((fact) => ({ id: fact.id, statement: fact.statement }));
+  return facts.filter((fact): fact is EvidenceFact & { id: string } => Boolean(fact.id) && fact.skuId === skuId && presentFact(fact).eligible).map((fact) => ({ id: fact.id, statement: fact.statement }));
 }
 
 export function wrapText(value: string, width: number) {

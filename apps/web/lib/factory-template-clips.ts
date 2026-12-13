@@ -196,7 +196,7 @@ async function glance(poster: string) {
         },
       ],
       ...(/dashscope|aliyuncs/i.test(client.baseURL) ? { extra_body: { enable_thinking: false } } : {}),
-    } as OpenAI.Chat.ChatCompletionCreateParamsNonStreaming);
+    } as import("openai").default.Chat.ChatCompletionCreateParamsNonStreaming);
     const text = (completion.choices[0]?.message?.content || "").replace(/\s+/g, " ").trim().slice(0, 240);
     const tokens = (completion.usage?.prompt_tokens || 0) + (completion.usage?.completion_tokens || 0);
     logCloudUsage({
@@ -231,7 +231,7 @@ async function fileWithJev(input: { label: string; seconds: number; width: numbe
   }
 }
 
-export async function addTemplateClip(file: File) {
+export async function addTemplateClip(file: File, autoFile = true) {
   if (!file || file.size < 1000) throw new Error("That file is empty.");
   if (file.size > TEMPLATE_MAX_BYTES) throw new Error("Reference clips stay under 80 MB.");
   const ext = path.extname(file.name || "").toLowerCase();
@@ -256,7 +256,7 @@ export async function addTemplateClip(file: File) {
     let height = 0;
     try {
       const probed = await runBin(FFPROBE, ["-v", "error", "-show_entries", "format=duration", "-of", "csv=p=0", dest]);
-      seconds = Math.max(0, Math.round(Number(probed) || 0));
+      seconds = Math.max(0, Math.floor(Number(probed) || 0));
     } catch {
       seconds = 0;
     }
@@ -271,8 +271,9 @@ export async function addTemplateClip(file: File) {
     }
     fs.writeFileSync(path.join(dir, `${id}.json`), JSON.stringify({ seconds }));
     const label = path.basename(file.name || id, ext).replace(/[_-]+/g, " ").trim().slice(0, 80) || "Reference";
-    const note = await glance(poster);
-    const filed = await fileWithJev({ label, seconds, width, height, note });
+    if (!width || !height || !seconds) throw new Error("Video tidak terbaca. Periksa file dan FFprobe.");
+    const note = autoFile ? await glance(poster) : "";
+    const filed = autoFile ? await fileWithJev({ label, seconds, width, height, note }) : { templateId: "", error: "" };
     const row: StoredClip = {
       id,
       templateId: filed.templateId,

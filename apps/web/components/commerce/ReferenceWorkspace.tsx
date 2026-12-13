@@ -239,7 +239,7 @@ export function ReferenceWorkspace({
               )}
               <div>
                 <div className="flex flex-wrap items-center gap-4 text-sm" role="tablist" aria-label="Reference analysis">
-                  {(["script", "Script"], ["scenes", "Scenes"], ["claims", "Claims"] as const).map(([id, label]) => (
+                  {([["script", "Script"], ["scenes", "Scenes"], ["claims", "Claims"]] as const).map(([id, label]) => (
                     <button key={id} type="button" role="tab" aria-selected={tab === id} className={cn("font-semibold", tab === id ? "text-[#111827]" : "text-[#652DFF]")} onClick={() => setTab(id)}>{label}</button>
                   ))}
                   {selected.analysis?.version == null ? (
@@ -290,12 +290,12 @@ export function ReferenceWorkspace({
             {path === "campaigns" ? (
               <div className="grid gap-3" data-campaign-add>
                 <p className="text-[12px] text-[#6B7280]">Adding a post attaches it. Discovery alone does not.</p>
-                {(matches?.posts || []).length ? (matches?.posts || []).map((post) => {
-                  const taken = Boolean(post.url && attached.has(post.url));
+                {(matches?.posts || []).length ? (matches?.posts || []).map((match) => {
+                  const taken = Boolean(match.url && attached.has(match.url));
                   return (
-                    <div key={post.url || post.creatorName} className="flex items-center justify-between gap-3 border-b border-[#F3F4F8] py-2 text-sm">
-                      <span className="min-w-0 truncate">{post.creatorName || "Creator"} · {post.type || "Post"}</span>
-                      <button type="button" className="shrink-0 font-semibold text-[#652DFF] disabled:opacity-40" disabled={taken || !post.url || Boolean(busy)} onClick={() => void post({ op: "import-video", url: post.url, creator: post.creatorName || "", source: "match" }, "import-video")}>{taken ? "Attached" : "Add to reference"}</button>
+                    <div key={match.url || match.creatorName} className="flex items-center justify-between gap-3 border-b border-[#F3F4F8] py-2 text-sm">
+                      <span className="min-w-0 truncate">{match.creatorName || "Creator"} · {match.type || "Post"}</span>
+                      <button type="button" className="shrink-0 font-semibold text-[#652DFF] disabled:opacity-40" disabled={taken || !match.url || Boolean(busy)} onClick={() => void post({ op: "import-video", url: match.url, creator: match.creatorName || "", source: "match" }, "import-video")}>{taken ? "Attached" : "Add to reference"}</button>
                     </div>
                   );
                 }) : <p className="text-sm text-[#6B7280]">No campaign posts are stored for this product.</p>}

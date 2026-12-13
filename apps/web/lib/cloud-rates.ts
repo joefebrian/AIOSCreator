@@ -24,8 +24,8 @@ export const RATE_CARDS: RateCard[] = [
     label: "Wan 3.0 720P",
     provider: "dashscope",
     unit: "sec",
-    usd: 0.07,
-    note: "Singapore wan3.0-video 720P promo. Slower than Prime. Failed not billed.",
+    usd: 0.10,
+    note: "Singapore wan3.0-video 720P list. Include input video seconds.",
   },
   {
     model: "kling-3-0",

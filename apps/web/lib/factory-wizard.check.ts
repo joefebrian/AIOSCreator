@@ -98,7 +98,8 @@ check("prompt asks for a video script", prompt.includes("Hold, swipe") && /exact
 check("secret reveal changes the opening", dialogUserPrompt({ name: "Pad", market: "MY", locale: "ms-MY", hook: "whisper", durationSec: 15, action: "Holds a dropper.", order: "Hold", actionPlan: "adapt", style: "delivery", persona: "", dialect: "", referenceEvidence: "Timestamped transcript: not run.", facts: [{ id: "f", statement: "Two textured sides." }], referenceLines: [] }).includes("Secret reveal"));
 const pads = productActionPlan("Lifts the dropper from a serum bottle.", ["Swipe the toner pad after cleansing."]);
 check("dropper reference adapts to pads", pads.fit === "adapt" && /holding the pad/i.test(pads.plan));
-check("custom 23s is one seedance request", parseDuration(23) === 23 && generationLimit(23) === "" && seedanceDurationRequest(23).duration === 23);
+const request23 = seedanceDurationRequest(23);
+check("custom 23s is one seedance request", parseDuration(23) === 23 && generationLimit(23) === "" && "duration" in request23 && request23.duration === 23);
 check("45s is not snapped", generationLimit(45).includes("30") && generationLimit(45).includes("45"));
 check("15s can generate", generationLimit(15) === "" && generationLimit(20) === "" && generationLimit(30) === "" && parseDuration(0) === null && parseDuration(2.4) === null);
 check("new draft defaults to 15", emptyWizardDraft("x").targetDurationSeconds === 15);

@@ -2,7 +2,7 @@
 
 import Link from "next/link";
 import { useRouter, useSearchParams } from "next/navigation";
-import { useEffect, useMemo, useRef, useState } from "react";
+import { Suspense, useEffect, useMemo, useRef, useState } from "react";
 import { CommercialContextPicker, type CommercialSelection } from "@/components/commerce/CommercialContextPicker";
 import { Btn } from "@/components/ui";
 import { CAMPAIGN_ANGLES, CAMPAIGN_ANGLE_LABELS } from "@/lib/campaign-angles";
@@ -85,6 +85,10 @@ function FlowMap({ campaign, marketLabel, wide }: { campaign: Campaign; marketLa
 }
 
 export default function CampaignsPage() {
+  return <Suspense fallback={<p className="p-6">Loading campaigns…</p>}><Campaigns /></Suspense>;
+}
+
+function Campaigns() {
   const router = useRouter();
   const params = useSearchParams();
   const urlId = params.get("id") || "";

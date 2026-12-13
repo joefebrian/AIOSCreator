@@ -1,5 +1,7 @@
 "use client";
 
+import { TARGET_MARKETS } from "@/lib/markets";
+
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { createPortal } from "react-dom";
 import Link from "next/link";
@@ -47,14 +49,8 @@ type OfferRow = {
   extra: string;
 };
 
-const MARKET_ORDER = ["ID", "MY", "SG", "TH", "US"];
-const MARKET_LABEL: Record<string, string> = {
-  ID: "Indonesia",
-  MY: "Malaysia",
-  SG: "Singapore",
-  TH: "Thailand",
-  US: "United States",
-};
+const MARKET_ORDER: string[] = TARGET_MARKETS.map((item) => item.id);
+const MARKET_LABEL: Record<string, string> = Object.fromEntries(TARGET_MARKETS.map((item) => [item.id, item.label]));
 
 function skuCover(p: Product) {
   const identityAt = p.imageRoles?.indexOf("identity") ?? -1;

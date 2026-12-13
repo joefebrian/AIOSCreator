@@ -274,7 +274,7 @@ const SAME = CHARACTER_LOCK;
 
 /** Complete set: Headshot + 3/4 body + Full body. Locked to GPT Image 2.5. */
 export const COMPLETE_SET_ENGINE = "gpt-image-2.5";
-export const COMPLETE_SET_KEYS: SlotKey[] = ["headshot", "three_quarter_body", "front"];
+export const COMPLETE_SET_KEYS = ["headshot", "three_quarter_body", "front"] as const satisfies readonly SlotKey[];
 
 const HANDS_FEET =
   "Hands fully visible with correct anatomy: five fingers, natural knuckles, no extra digits, no melted fingers. Feet fully in frame, toes or shoes readable, planted on the floor. No cropped ankles, no missing hands, no amputated limbs.";

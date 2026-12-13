@@ -24,7 +24,10 @@ const GROUPS: { label: string; items: { href: string; label: string }[] }[] = [
     label: "",
     items: [
       { href: "/", label: "Home" },
-      { href: "/create/video", label: "Video" },
+      { href: "/create/ugc", label: "UGC Factory" },
+      { href: "/commerce/products", label: "Products" },
+      { href: "/create/characters", label: "Characters" },
+      { href: "/create/short-drama", label: "Short Drama" },
     ],
   },
   {
@@ -38,27 +41,19 @@ const GROUPS: { label: string; items: { href: string; label: string }[] }[] = [
   {
     label: "Commerce",
     items: [
-      { href: "/commerce/products", label: "Products" },
       { href: "/commerce/programs", label: "Affiliate Programs" },
       { href: "/commerce/campaigns", label: "Campaigns" },
     ],
   },
   {
-    label: "UGC Generator",
-    items: [
-      { href: "/create/ugc", label: "UGC Factory" },
-      { href: "/create/ugc-generator/fashion", label: "Fashion Motion" },
-    ],
-  },
-  {
     label: "Create",
     items: [
+      { href: "/create/video", label: "Video" },
+      { href: "/create/ugc-generator/fashion", label: "Fashion Motion" },
       { href: "/create/studio", label: "AI Studio" },
       { href: "/create/motion", label: "MotionControl" },
-      { href: "/create/characters", label: "Characters" },
       { href: "/create/motion-library", label: "Motion Library" },
       { href: "/create/assets", label: "Assets" },
-      { href: "/create/short-drama", label: "ShortDrama" },
     ],
   },
   {
@@ -237,7 +232,7 @@ export function Shell({ children }: { children: React.ReactNode }) {
         <main className={cn("min-h-0 min-w-0 flex-1", studio ? "h-full overflow-hidden bg-[#0e1014]" : "overflow-y-auto bg-[#F3F4F8]")}>
           {children}
         </main>
-        {studio || characterWorkspace || factory || productCatalog || affiliatePrograms || campaigns || motionBoard || freestyle ? null : (
+        {path === "/" || path === "/create/short-drama" || studio || characterWorkspace || factory || productCatalog || affiliatePrograms || campaigns || motionBoard || freestyle ? null : (
           <div className="hidden h-full shrink-0 xl:block">
             <Inspector />
           </div>

@@ -5,7 +5,7 @@ export type MegaBeat = { start: number; end: number; beat: string };
 export type MegaChecklist = {
   imagePrompt: string;
   motionPrompt: string;
-  durationSec: number;
+  durationSec?: number;
   kind: "image" | "video";
   singing?: boolean;
   speaking?: boolean;

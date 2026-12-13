@@ -160,7 +160,7 @@
         "audio": "Audio {n}",
         "video": "Video {n}"
       },
-      "usdPerSec": 0.07
+      "usdPerSec": 0.10
     },
     "seedance-2-5": {
       "label": "Seedance 2.5",

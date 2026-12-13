@@ -87,10 +87,7 @@ export async function extractPromptStills(videoPath: string, destDir: string) {
   const times: number[] = [];
   const paths: string[] = [];
   for (let i = 0; i < n; i++) {
-    const t =
-      n === 1
-        ? win.start + 0.05
-        : win.start + (win.length * i) / (n - 1);
+    const t = win.start + (win.length * i) / (n - 1);
     const clamped = Math.min(Math.max(t, win.start + 0.04), win.start + win.length - 0.08);
     const dest = path.join(destDir, `f${i}.jpg`);
     if (i === n - 1 && !win.trimmed && durationSec > 1.2) {

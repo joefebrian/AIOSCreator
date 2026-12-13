@@ -156,7 +156,7 @@ export function CharacterGallery({
       })) satisfies GalleryItem[],
     [pins],
   );
-  const items = board === "inspiration" ? inspired : generated;
+  const items: GalleryItem[] = board === "inspiration" ? inspired : generated;
   const visible = board === "inspiration" ? items : items.filter((item) => inTab(item, tab));
   const counts = {
     image: items.filter((i) => inTab(i, "image")).length,

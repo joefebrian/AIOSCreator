@@ -3,7 +3,7 @@ import path from "node:path";
 import { hasApiProvider } from "../../api-providers";
 import { comfyStatus } from "../../comfy";
 import { carouselSettings } from "../catalog";
-import { bakePlate, ensureBrands, listStarters, patchSpent, renderCarousel } from "./run";
+import { bakePlate, demoBrands, listStarters, patchSpent, renderCarousel } from "./run";
 
 const catalog = path.join(process.cwd(), "lib", "ugc-v3", "ugc-v3.models.json");
 
@@ -43,7 +43,7 @@ async function main() {
     console.log(JSON.stringify({ plate: row }));
   } else console.log(JSON.stringify({ engineId: "qwen-image-2.1", skipped: "error" in comfy ? comfy.error : "comfy down" }));
   for (const row of results) writeNotes(row.engineId, row.faceSim, row.outfitOk, row.labelOk);
-  const brands = ensureBrands();
+  const brands = demoBrands();
   const starters = listStarters();
   const how = starters.find((row) => row.id === "how_i_use_it");
   const bag = starters.find((row) => row.id === "always_in_my_bag");

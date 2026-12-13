@@ -1,4 +1,5 @@
 const SHOPEE_LINK_MARKETS = {
+  ph: { shopHost: "shopee.ph", redirectHost: "s.shopee.ph" },
   id: { shopHost: "shopee.co.id", redirectHost: "s.shopee.co.id" },
   my: { shopHost: "shopee.com.my", redirectHost: "s.shopee.com.my" },
   sg: { shopHost: "shopee.sg", redirectHost: "s.shopee.sg" },

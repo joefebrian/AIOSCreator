@@ -1,47 +1,47 @@
-import fs from "node:fs";
-import { NextResponse } from "next/server";
-import { dataRoot } from "@/lib/paths";
-import { getRecreateJob, listRecreateJobs, runRecreate } from "@/lib/ugc-v3/recreate-run";
-import path from "node:path";
+import { after, NextResponse } from "next/server";
+import { getBatch, listBatches, queueBatch, stopBatch } from "@/lib/ugc-v3/batches";
+import { previousVideos } from "@/lib/ugc-v3/recreate-run";
+import { studioData } from "@/lib/ugc-v3/studio-data";
 
 export const runtime = "nodejs";
+export const maxDuration = 7200;
 
 export async function GET(req: Request) {
-  const id = new URL(req.url).searchParams.get("id") || "";
-  if (!id) {
-    const products = (JSON.parse(fs.readFileSync(path.join(dataRoot(), "db", "products.json"), "utf8")) as { products: { id: string; title: string; images?: string[] }[] }).products
-      .map((row) => ({ id: row.id, title: row.title, image: row.images?.[0] || "" }));
-    const characters = (JSON.parse(fs.readFileSync(path.join(dataRoot(), "db", "characters.json"), "utf8")) as { characters: { id: string; name: string }[] }).characters
-      .map((row) => ({ id: row.id, name: row.name }));
-    return NextResponse.json({ jobs: listRecreateJobs(), products, characters });
+  try {
+    const params = new URL(req.url).searchParams;
+    const id = params.get("id");
+    if (id) {
+      const batch = getBatch(id);
+      if (batch) return NextResponse.json({ batch });
+      const job = previousVideos().find((item) => item.id === id);
+      return job ? NextResponse.json({ job }) : NextResponse.json({ error: "Job tidak ditemukan." }, { status: 404 });
+    }
+    if (params.has("history")) {
+      const offset = Number(params.get("offset"));
+      return NextResponse.json({ batches: listBatches(Number.isSafeInteger(offset) && offset > 0 ? offset : 0) });
+    }
+    return NextResponse.json({ ...studioData(), jobs: previousVideos(), batches: listBatches() });
+  } catch (err) {
+    return NextResponse.json({ error: err instanceof Error ? err.message : "Gagal membaca data." }, { status: 400 });
   }
-  const job = getRecreateJob(id);
-  if (!job) return NextResponse.json({ error: "Missing job." }, { status: 404 });
-  return NextResponse.json({ job });
 }
 
 export async function POST(req: Request) {
-  const body = await req.json() as { clipId?: string; skillId?: string; productId?: string; characterId?: string; market?: string };
-  if (!body.clipId || !body.skillId || !body.productId) {
-    return NextResponse.json({ error: "Pick a sample, a skill, and a product." }, { status: 400 });
+  if (!req.headers.get("content-type")?.startsWith("application/json")) {
+    return NextResponse.json({ error: "Gunakan JSON." }, { status: 415 });
   }
   try {
-    const pending = runRecreate({
-      clipId: body.clipId,
-      skillId: body.skillId,
-      productId: body.productId,
-      characterId: body.characterId,
-      market: body.market,
-    });
-    const job = await Promise.race([
-      pending,
-      new Promise<null>((resolve) => setTimeout(() => resolve(null), 600)),
-    ]);
-    if (job) return NextResponse.json({ job });
-    void pending.catch(() => undefined);
-    return NextResponse.json({ job: listRecreateJobs()[0] }, { status: 202 });
+    const body = await req.json();
+    if (body.op === "stop") {
+      stopBatch(String(body.id));
+      return NextResponse.json({ ok: true });
+    }
+    if (!body.pack || body.confirmed !== true || typeof body.id !== "string") throw new Error("Periksa naskah, izin aset dan biaya di UGC Factory.");
+    if (body.pack.keepActor && body.actorConsent !== true) throw new Error("Konfirmasi izin pemeran untuk semua negara tujuan.");
+    const { batch, run } = await queueBatch(body.id, body.pack, body.approvedUsd);
+    if (run) after(run);
+    return NextResponse.json({ batch }, { status: run ? 202 : 200 });
   } catch (err) {
-    const message = err instanceof Error ? err.message : "Recreate failed.";
-    return NextResponse.json({ error: message }, { status: 400 });
+    return NextResponse.json({ error: err instanceof Error ? err.message : "Batch gagal." }, { status: 400 });
   }
 }

@@ -16,6 +16,8 @@ export const CAROUSEL_MARKETS = [
   { id: "MY", label: "Malaysia", locale: "ms-MY", close: "Tengok di kedai", place: "an ordinary Malaysian home" },
   { id: "SG", label: "Singapore", locale: "en-SG", close: "See it on the shop", place: "an ordinary Singapore flat" },
   { id: "TH", label: "Thailand", locale: "th-TH", close: "ดูในร้าน", place: "an ordinary Thai home" },
+  { id: "PH", label: "Philippines", locale: "fil-PH", close: "Tingnan sa shop", place: "a home in the Philippines" },
+  { id: "AU", label: "Australia", locale: "en-AU", close: "Check the listing", place: "an Australian home" },
   { id: "US", label: "United States", locale: "en-US", close: "See it on the shop", place: "an ordinary American home" },
 ] as const;
 

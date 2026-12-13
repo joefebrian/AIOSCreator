@@ -175,14 +175,18 @@ function cleanMarket(market: string | null | undefined, locale: string | null | 
   const localeId = (locale || "").trim();
   if (!marketId && !localeId) return { market: null, locale: null };
   const row = CATALOG_MARKETS.find((item) => item.id === marketId);
-  if (!row) throw new Error("Market must be Indonesia, Malaysia, Singapore, Thailand, or the United States.");
-  if (localeId && !row.locales.includes(localeId as (typeof row.locales)[number])) throw new Error(`${row.label} does not use ${localeId}.`);
+  if (!row) throw new Error("Select a supported target market.");
+  if (localeId && !row.locales.some((id) => id === localeId)) throw new Error(`${row.label} does not use ${localeId}.`);
   return { market: row.id, locale: localeId || null };
 }
 
 function existingForAnotherProduct(db: Db, key: string, productId: string) {
   const other = db.references.find((row) => row.dedupeKey === key && row.productId !== productId);
   if (other) throw new Error("This reference is already saved on another product. It was not copied into a new SKU.");
+}
+
+export function storedReferenceVideos() {
+  return readDb().references.filter((row) => row.mediaUrl && row.status !== "failed" && row.status !== "unavailable");
 }
 
 export function listUgcReferences(productId: string) {
@@ -452,7 +456,7 @@ export function setUgcReferenceRelation(input: { workspaceId?: string; productId
   const db = readDb();
   const row = db.references.find((item) => item.id === input.referenceId && item.productId === input.productId);
   if (!row) throw new Error("Reference not found");
-  row.relation = !relation || relation === "UNREVIEWED" ? null : relation;
+  row.relation = relation === "SAME_PRODUCT" || relation === "SAME_CATEGORY" || relation === "STYLE_ONLY" ? relation : null;
   row.relationBasis = relation === "SAME_PRODUCT" ? basis : null;
   row.updatedAt = now();
   writeDb(db);

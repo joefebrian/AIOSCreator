@@ -186,6 +186,7 @@ export async function POST(req: Request) {
         const { buffer } = await comfyLtxI2V(src, prompt, frames);
         fs.writeFileSync(dest, buffer);
       } else if (engineId === "wan-animate-2") {
+        if (!mot) throw new Error("Wan Animate needs a driving video.");
         const { buffer } = await comfyWanAnimate2(src, mot, prompt, frames);
         fs.writeFileSync(dest, buffer);
       } else if (engineId === "grok-imagine-video") {

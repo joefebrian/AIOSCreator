@@ -1,9 +1,15 @@
+import { listProducts } from "../../products";
+import { skuIdentityUrl } from "../../product-import";
+import { zipStore } from "../../factory-carousel-export";
+import { characterThumbUrl, getCharacter } from "../../characters";
+import { COPY, SCENES, type Recipe, type Variant } from "../studio";
+import { TARGET_MARKETS, productMarketId, type TargetLocale } from "../../markets";
+import { logCloudUsage } from "../../cloud-usage";
 import { spawnSync } from "node:child_process";
 import fs from "node:fs";
 import path from "node:path";
 import { createHash, randomUUID } from "node:crypto";
 import { getDashscopeImageAccount } from "../../api-providers";
-import { estimateUsd } from "../../cloud-rates";
 import { dataRoot, mediaUrlToPath } from "../../paths";
 import { assertSpendAllowed, SpendCapError } from "../../spend-cap";
 import { generateStill } from "../../stills";
@@ -22,7 +28,7 @@ type Slide = {
   scene: string;
   framing: string;
   lighting: string;
-  text: { content: string; style: string; position: string; words: number } | null;
+  text: { content: string; pattern?: string; style: string; position: string; words: number } | null;
 };
 
 export type Starter = {
@@ -45,7 +51,7 @@ export type Starter = {
   };
 };
 
-const PYTHON = process.env.PYTHON_PATH || "C:\\Users\\USER\\AppData\\Local\\Programs\\Python\\Python312\\python.exe";
+const PYTHON = process.env.PYTHON_PATH || "python";
 
 function spendFile() {
   return path.join(dataRoot(), "db", "ugc-v3-carousel-spend.json");
@@ -71,9 +77,7 @@ export function patchSpent() {
   }
 }
 
-let activeLedger: "main" | "patch" = "main";
-
-function charge(label: string, usd: number, ledger: "main" | "patch" = activeLedger) {
+function charge(label: string, usd: number, ledger: "main" | "patch") {
   if (ledger === "patch") {
     const cap = carouselSettings().patchCapUsd;
     const spent = patchSpent();
@@ -136,135 +140,44 @@ function shortName(title: string) {
   return title.split("|")[0].replace(/\s+/g, " ").trim().split(" ").slice(0, 4).join(" ");
 }
 
-export function ensureBrands() {
-  const store = readBrandStore();
-  if (store.brands.length >= 2) return store.brands;
-  const products = (JSON.parse(fs.readFileSync(path.join(dataRoot(), "db", "products.json"), "utf8")) as { products: { id: string; title: string; features?: string[] }[] }).products;
-  const medicube = products.find((row) => /medicube/i.test(row.title));
-  const tumbler = products.find((row) => /tumbler|civan|civago/i.test(row.title));
-  if (!medicube || !tumbler) throw new Error("Need Medicube and a tumbler in Products.");
-  const brands: Brand[] = [
-    {
-      id: "brand-medicube",
-      productId: medicube.id,
-      name: shortName(medicube.title),
-      category: "skincare",
-      audience: "orang yang mau langkah malam yang singkat",
-      tone: "casual",
-      priceTier: "mid",
-      market: "ID",
-      register: "aku/kamu",
-      mustWords: ["swipe"],
-      banned: ["3 bulan", "lebih cerah", "hilang"],
-      claims: [
-        { id: "pads-70", text: "satu kemasan isi 70 pads" },
-        { id: "two-sides", text: "dua sisi: yang timbul dulu, lalu yang halus, habis cuci muka" },
-      ],
-      spelling: "medicube",
-    },
-    {
-      id: "brand-tumbler",
-      productId: tumbler.id,
-      name: "CIVAGO tumbler",
-      category: "drinkware",
-      audience: "orang yang bawa minum seharian",
-      tone: "casual",
-      priceTier: "mid",
-      market: "ID",
-      register: "aku/kamu",
-      mustWords: [],
-      banned: ["lebih sehat", "3 bulan"],
-      claims: [
-        { id: "size", text: "36oz / 1080ml" },
-        { id: "steel", text: "stainless steel dengan sedotan" },
-        { id: "car", text: "muat di dudukan gelas mobil" },
-      ],
-      spelling: "CIVAGO",
-    },
-  ];
-  fs.mkdirSync(path.dirname(path.join(dataRoot(), "db", "ugc-v3.json")), { recursive: true });
-  fs.writeFileSync(path.join(dataRoot(), "db", "ugc-v3.json"), JSON.stringify({ brands }, null, 2));
-  return brands;
-}
-
-function wordCount(text: string) {
-  return text.trim().split(/\s+/).filter(Boolean).length;
-}
-
-function inBand(text: string, target: number) {
-  if (!target) return true;
-  const n = wordCount(text);
-  return n >= target * 0.8 - 0.01 && n <= target * 1.2 + 0.01;
-}
-
-function blocked(text: string, brand: Brand) {
-  if (brand.banned.some((word) => text.toLowerCase().includes(word.toLowerCase()))) return true;
-  return /lebih cerah|hilang|putihin|3 bulan|sudah sebulan|rp\s?\d|this is a\b/i.test(text);
-}
-
-function spoken(starter: Starter, slide: Slide, brand: Brand) {
-  const skin = brand.category === "skincare";
-  if (starter.id === "daily_routine" && !skin) {
-    const map: Record<number, string> = {
-      1: "POV: minum aku yang akhirnya kebawa tiap hari",
-      2: "meja aku sebelum aku isi minum",
-      3: "step 1: isi air dulu",
-      4: "step 2: tutup rapat, lalu bawa ke tas",
-      5: "step 3: taruh di tempat yang selalu keliatan",
-      6: "gampang aku ulang karena langkahnya pendek",
-      7: "simpen buat rutinitas kamu",
-    };
-    return map[slide.index] || slide.text?.content || "";
-  }
-  if (starter.id === "how_i_use_it") {
-    const map: Record<number, string> = skin
-      ? {
-          1: "3 cara aku pakai pad ini tiap malam",
-          2: "di rumah, habis cuci muka",
-          3: "swipe sisi timbul, lalu yang halus",
-          4: "yang halus itu yang paling sering",
-          5: "satu kemasan ini isi 70 pads",
-          6: "kamu paling butuh yang nomor berapa?",
-        }
-      : {
-          1: "3 cara aku bawa tumbler ini tiap hari",
-          2: "di rumah, aku isi air dulu",
-          3: "di mobil, muat di dudukan gelas",
-          4: "di tas, ini cara yang paling sering",
-          5: "isi 36oz, muat di dudukan gelas",
-          6: "kamu paling butuh yang nomor berapa?",
-        };
-    return map[slide.index] || slide.text?.content || "";
-  }
-  return (slide.text?.content || "").replace(/\{produk\}/gi, brand.spelling).replace(/\{waktu\}/gi, "malam");
-}
-
-function altsFor(text: string, role: string, brand: Brand) {
-  const pool = role === "hook"
-    ? [`${brand.spelling} masuk di rutinitas aku`, "kamu juga simpen langkah yang ini?"]
-    : ["langkahnya pendek, jadi gampang diulang", "taruh di tempat yang selalu kamu lihat"];
-  return pool.filter((line) => line !== text && !blocked(line, brand)).slice(0, 2);
-}
-
-export type CopyLine = { index: number; text: string; alt: string[]; factId: string | null; imageBrief: string; source: "pattern" | "llm" };
-
-export function linesFor(starter: Starter, brand: Brand): CopyLine[] {
-  return starter.dna.slides.map((slide) => {
-    const target = slide.text?.words || 0;
-    const drafted = spoken(starter, slide, brand);
-    const starterLine = slide.text?.content || "";
-    let text = !blocked(drafted, brand) && inBand(drafted, target) ? drafted : starterLine;
-    if (blocked(text, brand) || !inBand(text, target)) text = !blocked(drafted, brand) ? drafted : "taruh di tempat yang selalu kamu lihat";
-    const fact = brand.claims.find((claim) => text.toLowerCase().includes(claim.text.toLowerCase().slice(0, 8))) || null;
+export function ensureBrands(): Brand[] {
+  const stored = readBrandStore().brands || [];
+  return listProducts().map((product) => {
+    const known = stored.find((row) => row.productId === product.id);
+    const name = shortName(product.title);
     return {
-      index: slide.index,
-      text,
-      alt: altsFor(text, slide.role, brand),
-      factId: fact?.id || (/70|36oz|1080|stainless|dudukan gelas|sisi timbul/i.test(text) ? brand.claims[0]?.id || null : null),
-      imageBrief: `${slide.imageType}. ${slide.scene}. No text, no letters, no watermark.`,
-      source: "pattern" as const,
+      id: known?.id || "sku-" + product.id, productId: product.id,
+      name, category: product.category || "", audience: known?.audience || "", tone: "casual",
+      priceTier: "", market: productMarketId(product) || "ID", register: "",
+      mustWords: [], banned: known?.banned || [], spelling: name, claims: [],
     };
   });
+}
+
+// The legacy plate and measurement CLIs must never use arbitrary catalog positions.
+export function demoBrands() {
+  const products = listProducts();
+  const brands = ensureBrands();
+  const byTitle = (pattern: RegExp) => brands.find((brand) => brand.productId === products.find((item) => pattern.test(item.title))?.id);
+  const medicube = byTitle(/medicube/i);
+  const tumbler = byTitle(/tumbler|civan|civago/i);
+  if (!medicube || !tumbler) throw new Error("Load the two demo products before running the measurement CLI.");
+  return [medicube, tumbler];
+}
+
+export function linesFor(starter: Starter, brand: Brand, selected?: Variant) {
+  const locale = selected?.locale || TARGET_MARKETS.find((row) => row.id === brand.market)?.locales[0] || "id-ID";
+  const words = COPY[locale];
+  const middle = words.slides.slice(0, starter.dna.slides.length - 2);
+  const lines = selected?.lines || [words.hooks.detail, ...middle, words.cta];
+  return starter.dna.slides.map((slide, i) => ({
+    index: slide.index,
+    text: lines[i].replace("{name}", () => brand.spelling),
+    alt: i === 0 ? Object.values(words.hooks).filter((line) => line !== lines[i]) : [],
+    factId: null,
+    imageBrief: slide.imageType,
+    source: selected ? "operator" : "pattern",
+  }));
 }
 
 function faceScore(still: string, frame: string) {
@@ -274,13 +187,13 @@ function faceScore(still: string, frame: string) {
   return (JSON.parse(line) as { cosine?: number | null }).cosine ?? null;
 }
 
-async function visionYes(file: string, question: string): Promise<boolean | null> {
+async function visionYes(ledger: "main" | "patch", file: string, question: string): Promise<boolean | null> {
   try {
     const acc = getDashscopeImageAccount();
     const model = plateSettings().outfitModel;
     if (!acc?.apiKey || !model) return null;
     allow(model, "text");
-    charge("vlm", 0.01);
+    charge("vlm", 0.01, ledger);
     const b64 = fs.readFileSync(file).toString("base64");
     const endpoint = "https://dashscope-intl.aliyuncs.com/compatible-mode/v1/chat/completions";
     const res = await fetch(endpoint, {
@@ -296,6 +209,8 @@ async function visionYes(file: string, question: string): Promise<boolean | null
       signal: AbortSignal.timeout(60_000),
     });
     const json = await res.json() as { choices?: { message?: { content?: string } }[] };
+    if (res.ok) logCloudUsage({ at: new Date().toISOString(), accountId: acc.id, providerId: "dashscope", model,
+      kind: "carousel-qc", ok: true, ms: 0, estimatedUsd: 0.01 });
     const answer = String(json.choices?.[0]?.message?.content || "").trim();
     if (/^yes/i.test(answer)) return true;
     if (/^no/i.test(answer)) return false;
@@ -314,38 +229,6 @@ function outfitFile(dir: string, characterId: string) {
   return dest;
 }
 
-async function llmLines(starter: Starter, brand: Brand) {
-  try {
-    const acc = getDashscopeImageAccount();
-    const model = carouselSettings().copyModel;
-    if (!acc?.apiKey || !model) return null;
-    allow(model, "text");
-    charge("copy", 0.01);
-    const brief = starter.dna.slides.map((slide) => `${slide.index}|${slide.role}|${slide.text?.words || 0}|${slide.text?.pattern || ""}`).join("\n");
-    const facts = brand.claims.map((claim) => claim.text).join("; ");
-    const endpoint = "https://dashscope-intl.aliyuncs.com/compatible-mode/v1/chat/completions";
-    const res = await fetch(endpoint, {
-      method: "POST",
-      headers: { Authorization: `Bearer ${acc.apiKey}`, "Content-Type": "application/json" },
-      body: JSON.stringify({
-        model,
-        messages: [{ role: "user", content: `Tulis naskah carousel bahasa Indonesia, register aku/kamu, satu bahasa. Jangan klaim hasil, riwayat pakai, atau harga. Fakta yang boleh: ${facts}. Ejaan produk: ${brand.spelling}. Balas JSON array of strings, satu string per baris, jumlah kata dalam plus minus 20% dari angka.\n${brief}` }],
-      }),
-      signal: AbortSignal.timeout(25_000),
-    });
-    const json = await res.json() as { choices?: { message?: { content?: string } }[] };
-    const text = String(json.choices?.[0]?.message?.content || "");
-    const start = text.indexOf("[");
-    const end = text.lastIndexOf("]");
-    if (start < 0 || end < start) return null;
-    const parsed = JSON.parse(text.slice(start, end + 1)) as unknown;
-    if (!Array.isArray(parsed) || parsed.length !== starter.dna.slides.length) return null;
-    return parsed.map((row) => String(row));
-  } catch (err) {
-    return rethrowCap(err);
-  }
-}
-
 export async function renderCarousel(opts: {
   id?: string;
   starter: Starter;
@@ -357,28 +240,39 @@ export async function renderCarousel(opts: {
   seedFrom?: string;
   peopleMode?: PeopleMode;
   ledger?: "main" | "patch";
+  variant?: Variant;
+  recipe?: Recipe;
+  photos?: string[];
+  postFooter?: string;
+  progress?: (step: string) => void;
 }) {
-  activeLedger = opts.ledger || "main";
-  const engine = carouselSettings().engines.find((row) => row.id === opts.engineId);
+  const ledger = opts.ledger || "main";
+  const local = opts.engineId === "photos";
+  const engine = local ? { usd: 0 } : carouselSettings().engines.find((row) => row.id === opts.engineId);
   if (!engine) throw new Error("Pick an image model from ugc-v3.models.json.");
   if (opts.engineId.startsWith("seedream")) throw new Error("Seedream lewat BytePlus. Plan-nya belum aktif.");
   const id = opts.id || randomUUID();
   const dir = path.join(dataRoot(), "media", "ugc-v3", "carousel", id);
   fs.mkdirSync(dir, { recursive: true });
-  const head = path.join(dataRoot(), "media", "characters", `${opts.characterId}-headshot.png`);
-  const productPath = mediaUrlToPath((JSON.parse(fs.readFileSync(path.join(dataRoot(), "db", "products.json"), "utf8")) as { products: { id: string; images?: string[] }[] }).products.find((row) => row.id === opts.brand.productId)?.images?.[0] || "");
-  if (!head || !fs.existsSync(head)) throw new Error("Creator headshot is missing.");
-  if (!productPath || !fs.existsSync(productPath)) throw new Error("Product photo is missing.");
-  const outfit = outfitFile(dir, opts.characterId);
-  if (!fs.existsSync(outfit)) throw new Error("Outfit crop is missing.");
-  const outfitPhrase = plateSettings().outfit;
-  const drafted = await llmLines(opts.starter, opts.brand);
-  const lines = linesFor(opts.starter, opts.brand).map((line, index) => {
-    const candidate = drafted?.[index]?.trim();
-    const target = opts.starter.dna.slides[index]?.text?.words || 0;
-    if (!candidate || blocked(candidate, opts.brand) || !inBand(candidate, target)) return line;
-    return { ...line, text: candidate, source: "llm" as const };
-  });
+  const peopleMode = local ? "none" : opts.peopleMode || "face";
+  const creator = peopleMode === "face" ? getCharacter(opts.characterId) : undefined;
+  const faceUrl = creator && characterThumbUrl(creator);
+  const head = faceUrl ? mediaUrlToPath(faceUrl) : "";
+  const product = listProducts().find((row) => row.id === opts.brand.productId);
+  if (!product) throw new Error("Product no longer exists.");
+  const productPath = opts.photos?.[0] || mediaUrlToPath(skuIdentityUrl(product) || product.images[0] || "");
+  if (peopleMode === "face" && (!head || !fs.existsSync(head) || !creator?.markets?.some((id) => id === (opts.variant?.market || opts.brand.market)))) {
+    throw new Error("Select a creator with a photo and permission for this market.");
+  }
+  if (!productPath || !fs.statSync(productPath, { throwIfNoEntry: false })?.isFile()) throw new Error("Product photo is missing.");
+  const outfit = creator?.slots.find((item) => item.key === "front")?.url;
+  const body = outfit ? mediaUrlToPath(outfit) : "";
+  const lines = linesFor(opts.starter, opts.brand, opts.variant);
+  const scene = SCENES.find((item) => item.id === opts.recipe?.scene)?.prompt || "Natural window light in a home";
+  const market = opts.variant?.market || opts.brand.market;
+  const locale = opts.variant?.locale || TARGET_MARKETS.find((item) => item.id === market)?.locales[0] || "id-ID";
+  const region = TARGET_MARKETS.find((item) => item.id === market)?.label || market;
+  const before = carouselSpent();
   const rows: Record<string, unknown>[] = [];
   const slidesDir = path.join(dir, "slides");
   fs.mkdirSync(slidesDir, { recursive: true });
@@ -394,25 +288,32 @@ export async function renderCarousel(opts: {
     if (fs.existsSync(priorLineage)) inherited = (JSON.parse(fs.readFileSync(priorLineage, "utf8")) as { slides?: Record<string, unknown>[] }).slides || [];
   }
   const aspect = opts.starter.dna.aspect === "4:5" ? "4:5" : "9:16";
-  const peopleMode: PeopleMode = opts.peopleMode || "face";
   let handPlate = "";
   for (const source of opts.starter.dna.slides) {
     if (opts.onlySlides && !opts.onlySlides.includes(source.index)) continue;
     const slide = presentSlide(source, peopleMode);
     const copy = lines.find((row) => row.index === source.index);
     const line = copy?.text || "";
+    opts.progress?.("Slide " + slide.index + " / " + opts.starter.dna.slides.length);
+    if (local) {
+      const photos = opts.photos?.length ? opts.photos : [productPath];
+      const photo = fs.readFileSync(photos[(slide.index - 1) % photos.length]);
+      fs.writeFileSync(path.join(dir, "raw-" + slide.index + ".jpg"), photo);
+      const rendered = await compositeSlide(photo, line, aspect, "white_box_black_text", (slide.text?.position as "top" | "center" | "bottom") || "bottom");
+      fs.writeFileSync(path.join(slidesDir, String(slide.index).padStart(2, "0") + ".png"), rendered);
+      rows.push({ slide: slide.index, role: slide.role, text: line, alt: copy?.alt, model: "photos", usd: 0, peopleMode, copySource: copy?.source });
+      continue;
+    }
     const drawProduct = slide.productVisible && slide.personVisible;
-    const productPhrase = opts.brand.category === "skincare"
-      ? "a white plastic squat tub with a blue lid, the same shape as the reference photo, not a squeeze tube, not a glass jar, not a pump bottle"
-      : "a tall stainless steel tumbler with a straw lid, the same shape as the reference photo, not a plastic bottle and not a jar";
+    const productPhrase = opts.brand.spelling + ", matching the exact shape, colour, and markings in the product photo";
     const who = peopleMode === "hands"
-      ? "Hands only, face out of frame, no face in mirror reflections. The sleeves are a plain white short-sleeve t-shirt."
+      ? "Hands only, face out of frame, no face in mirror reflections. Keep the sleeves consistent."
       : peopleMode === "none"
         ? "No people, no hands."
-        : slide.personVisible ? `The woman wears ${outfitPhrase}.` : "No person.";
+        : slide.personVisible ? `Keep the adult creator and outfit from the references.` : "No person.";
     const prompt = [
-      `Photo taken on a phone, ${slide.faceVisible ? "front" : "rear"} camera, slightly imperfect framing, ${slide.lighting}, lived-in Indonesian home.`,
-      slide.scene,
+      `Photo taken on a phone, ${slide.faceVisible ? "front" : "rear"} camera, slightly imperfect framing, ${slide.lighting}, in ${region}.`,
+      scene, slide.imageType, slide.framing,
       who,
       drawProduct ? `The product in frame is ${productPhrase}. The label is not readable.` : slide.productVisible ? "Empty surface. Do not draw a product, bottle, jar, box, tube, or tumbler." : "The product is not in frame.",
       "On camera: only the objects named above.",
@@ -420,7 +321,7 @@ export async function renderCarousel(opts: {
     ].join(" ");
     const refs = {
       face: peopleMode === "face" && slide.personVisible ? head : undefined,
-      body: peopleMode === "face" && slide.personVisible ? outfit : peopleMode === "hands" && handPlate ? handPlate : undefined,
+      body: peopleMode === "face" && slide.personVisible && body && fs.existsSync(body) ? body : peopleMode === "hands" && handPlate ? handPlate : undefined,
       scene: drawProduct ? productPath : undefined,
     };
     const stillOpts = { aspect: aspect as "4:5" | "9:16", kind: slide.personVisible ? "on-model" as const : "scene" as const };
@@ -428,16 +329,16 @@ export async function renderCarousel(opts: {
     if (engine.usd > 0) allow(opts.engineId, "image");
     else assertSpendAllowed({ model: opts.engineId, units: 1 });
     let usd = engine.usd || 0;
-    charge(`${opts.starter.id} slide ${slide.index}`, usd);
+    charge(`${opts.starter.id} slide ${slide.index}`, usd, ledger);
     let still = await generateStill(prompt, hasRef ? refs : undefined, opts.engineId, stillOpts);
     const raw = path.join(dir, `raw-${slide.index}.jpg`);
     fs.writeFileSync(raw, still.buffer);
     const grade = async () => {
       const face = peopleMode === "face" && slide.faceVisible ? faceScore(head, raw) : null;
-      const faceSeen = peopleMode === "face" ? null : await visionYes(raw, "Is a human face visible, including in a mirror reflection? Answer YES or NO only.");
-      const handsOk = peopleMode === "hands" && slide.personVisible ? await visionYes(raw, "Do the visible hands look normal, with about five fingers each and no extra hand? Answer YES or NO only.") : null;
-      const dirty = await visionYes(raw, "Does this photo contain any letters, numbers, captions, or watermarks? Answer YES or NO only.");
-      const outfitOk = peopleMode === "face" && slide.personVisible ? await visionYes(raw, "Is the person wearing a plain white short-sleeve t-shirt and light blue jeans? Answer YES or NO only.") : null;
+      const faceSeen = peopleMode === "face" ? null : await visionYes(ledger, raw, "Is a human face visible, including in a mirror reflection? Answer YES or NO only.");
+      const handsOk = peopleMode === "hands" && slide.personVisible ? await visionYes(ledger, raw, "Do the visible hands look normal, with about five fingers each and no extra hand? Answer YES or NO only.") : null;
+      const dirty = await visionYes(ledger, raw, "Does this photo contain any letters, numbers, captions, or watermarks? Answer YES or NO only.");
+      const outfitOk = peopleMode === "face" && slide.personVisible ? await visionYes(ledger, raw, "Is the creator wearing normal everyday clothing? Answer YES or NO only.") : null;
       return { face, faceSeen, handsOk, dirty, outfitOk };
     };
     let measured = await grade();
@@ -446,7 +347,7 @@ export async function renderCarousel(opts: {
     if (fail) {
       retake = true;
       if (engine.usd > 0) allow(opts.engineId, "image");
-      charge(`${opts.starter.id} retake ${slide.index}`, engine.usd || 0);
+      charge(`${opts.starter.id} retake ${slide.index}`, engine.usd || 0, ledger);
       usd += engine.usd || 0;
       still = await generateStill(prompt, hasRef ? refs : undefined, opts.engineId, stillOpts);
       fs.writeFileSync(raw, still.buffer);
@@ -459,6 +360,7 @@ export async function renderCarousel(opts: {
       plate = await pasteProduct(plate, fs.readFileSync(productPath), aspect);
       composite = true;
     }
+    if (composite) fs.writeFileSync(raw, plate);
     const burned = await compositeSlide(plate, line, aspect, (slide.text?.style || "plain_white") as OverlayStyle, (slide.text?.position as "top" | "center" | "bottom") || "bottom");
     fs.writeFileSync(path.join(slidesDir, `${String(slide.index).padStart(2, "0")}.png`), burned);
     const trace = JSON.stringify({ carousel: id, slide: slide.index, usd, retake, faceSim: measured.face, ocrEmpty: measured.dirty == null ? null : !measured.dirty, outfitOk: measured.outfitOk, composite });
@@ -502,30 +404,28 @@ export async function renderCarousel(opts: {
     peopleMode,
     aspect,
     reason: opts.reason,
-    copySource: lines.some((row) => row.source === "llm") ? "llm" : "pattern",
+    market, locale, postFooter: opts.postFooter || "",
+    copySource: opts.variant ? "operator" : "pattern",
     slides,
     spent: carouselSpent(),
   };
   fs.writeFileSync(path.join(dir, "lineage.json"), JSON.stringify(lineage, null, 2));
-  const textByIndex = new Map(lines.map((row) => [row.index, row.text]));
-  for (const row of inherited) {
-    if (!rendered.has(row.slide) && typeof row.text === "string") textByIndex.set(Number(row.slide), row.text);
-  }
-  const ordered = [...textByIndex.entries()].sort((a, b) => a[0] - b[0]).map((entry) => entry[1]);
-  const tag = opts.brand.category === "skincare" ? "#skincare" : "#tumbler";
-  const post = [
-    ordered.join("\n"),
-    "",
-    "Iklan. Gambar dibuat dengan AI.",
-    `#ad #ai #rutinitas #ugc #jakarta ${tag}`,
-  ].join("\n");
-  fs.writeFileSync(path.join(dir, "post.txt"), post, "utf8");
-  spawnSync("powershell", ["-NoProfile", "-Command", `Compress-Archive -Path '${slidesDir}\\*' -DestinationPath '${zip}' -Force`], { windowsHide: true });
+  writePackage(dir, slides, locale, !local, opts.postFooter || "");
   const registry = path.join(dataRoot(), "db", "ugc-v3-carousels.json");
   const prior = fs.existsSync(registry) ? JSON.parse(fs.readFileSync(registry, "utf8")) as { id?: string }[] : [];
-  const next = [{ id, dir, zip, starterId: opts.starter.id, brandId: opts.brand.id, engineId: opts.engineId, reason: opts.reason, slides }, ...prior.filter((row) => row.id !== id)].slice(0, 20);
+  const next = [{ id, market, locale, productId: product.id, starterId: opts.starter.id, brandId: opts.brand.id, engineId: opts.engineId, reason: opts.reason, slides }, ...prior.filter((row) => row.id !== id)].slice(0, 20);
   fs.writeFileSync(registry, JSON.stringify(next, null, 2));
-  return { id, dir, zip, rows: slides, spent: carouselSpent() };
+  return { id, dir, zip, rows: slides, cost: carouselSpent() - before, spent: carouselSpent() };
+}
+
+function writePackage(dir: string, slides: Record<string, unknown>[], locale: TargetLocale, ai: boolean, footer: string) {
+  const post = [COPY[locale].disclosure, ai && COPY[locale].ai, ...slides.map((row) => row.text), footer].filter(Boolean).join("\n");
+  const files = slides.map((slide) => {
+    const name = String(slide.slide).padStart(2, "0") + ".png";
+    return { name, data: fs.readFileSync(path.join(dir, "slides", name)) };
+  });
+  fs.writeFileSync(path.join(dir, "post.txt"), post);
+  fs.writeFileSync(path.join(dir, "carousel.zip"), zipStore([...files, { name: "post.txt", data: Buffer.from(post) }]));
 }
 
 type HookRow = {
@@ -543,11 +443,10 @@ type HookRow = {
 };
 
 export async function bakePlate(engineId: string) {
-  activeLedger = "patch";
   const engine = carouselSettings().engines.find((row) => row.id === engineId);
   if (!engine) throw new Error("Model tidak ada di ugc-v3.models.json.");
   const characterId = "120ad4e4-cbcd-42b6-84ad-7de087b2b0d1";
-  const brand = ensureBrands()[0];
+  const brand = demoBrands()[0];
   const head = path.join(dataRoot(), "media", "characters", `${characterId}-headshot.png`);
   const dir = path.join(dataRoot(), "media", "ugc-v3", "carousel", "patch-plates");
   fs.mkdirSync(dir, { recursive: true });
@@ -562,13 +461,13 @@ export async function bakePlate(engineId: string) {
   ].join(" ");
   if ((engine.usd || 0) > 0) allow(engineId, "image");
   else assertSpendAllowed({ model: engineId, units: 1 });
-  charge(`patch plate ${engineId}`, engine.usd || 0);
+  charge(`patch plate ${engineId}`, engine.usd || 0, "patch");
   const still = await generateStill(prompt, { face: head, body: outfit, scene: productPath }, engineId, { aspect: "9:16", kind: "on-model" });
   const raw = path.join(dir, `${engineId}.jpg`);
   fs.writeFileSync(raw, still.buffer);
   const faceSim = faceScore(head, raw);
-  const outfitOk = await visionYes(raw, "Is the person wearing a plain white short-sleeve t-shirt and light blue jeans? Answer YES or NO only.");
-  const labelOk = await visionYes(raw, "Is the product a white squat tub with a blue lid, and is the label free of readable words? Answer YES or NO only.");
+  const outfitOk = await visionYes("patch", raw, "Is the person wearing a plain white short-sleeve t-shirt and light blue jeans? Answer YES or NO only.");
+  const labelOk = await visionYes("patch", raw, "Is the product a white squat tub with a blue lid, and is the label free of readable words? Answer YES or NO only.");
   return { engineId, faceSim, outfitOk, labelOk, usd: (engine.usd || 0) + 0.02, file: raw };
 }
 
@@ -583,17 +482,23 @@ export async function reburnSlide(id: string, slideIndex: number, box: {
   emoji?: string;
 }) {
   const dir = path.join(dataRoot(), "media", "ugc-v3", "carousel", id);
-  const raw = path.join(dir, `raw-${slideIndex}.jpg`);
+  if (!/^[a-zA-Z0-9_-]{1,100}$/.test(id) || !Number.isSafeInteger(slideIndex) || slideIndex < 1 || typeof box.text !== "string" || box.text.length > 140) {
+    throw new Error("Invalid slide or text.");
+  }
+  const raw = path.join(dir, "raw-" + slideIndex + ".jpg");
   if (!fs.existsSync(raw)) throw new Error("Gambar mentah slide ini tidak ada.");
   const lineagePath = path.join(dir, "lineage.json");
   const lineage = JSON.parse(fs.readFileSync(lineagePath, "utf8")) as {
     brandId?: string;
+    locale?: TargetLocale;
+    engineId?: string;
+    postFooter?: string;
     aspect?: "9:16" | "4:5";
     starterId?: string;
     slides?: Record<string, unknown>[];
   };
   const brand = ensureBrands().find((row) => row.id === lineage.brandId);
-  const warning = claimWarning(box.text, brand?.banned || []);
+  const warning = !lineage.locale || lineage.locale === "id-ID" ? claimWarning(box.text, brand?.banned || []) : "";
   const starter = listStarters().find((row) => row.id === lineage.starterId);
   const aspect = lineage.aspect || starter?.dna.aspect || "9:16";
   const burned = await compositeSlide(fs.readFileSync(raw), box.text, aspect, box.style || "plain_white", box.position || "bottom", box);
@@ -608,6 +513,16 @@ export async function reburnSlide(id: string, slideIndex: number, box: {
     row.claimWarning = warning;
   }
   fs.writeFileSync(lineagePath, JSON.stringify({ ...lineage, slides }, null, 2));
+  writePackage(dir, slides, lineage.locale || "id-ID", lineage.engineId !== "photos", lineage.postFooter || "");
+  const registry = path.join(dataRoot(), "db", "ugc-v3-carousels.json");
+  if (fs.existsSync(registry)) {
+    const jobs = JSON.parse(fs.readFileSync(registry, "utf8")) as { id: string; slides: Record<string, unknown>[] }[];
+    const entry = jobs.find((job) => job.id === id);
+    if (entry) {
+      entry.slides = slides;
+      fs.writeFileSync(registry, JSON.stringify(jobs, null, 2));
+    }
+  }
   return { warning, usd: 0 };
 }
 

@@ -16,7 +16,7 @@ import { CharacterLockMenu, ProductLockMenu } from "./CharacterLockMenu";
 
 export type StudioNodeData = {
   label: string;
-  kind: "character" | "image" | "video" | "text" | "motion" | "product";
+  kind: "character" | "image" | "video" | "text" | "motion" | "product" | "camera";
   body?: string;
   src?: string;
   status?: string;

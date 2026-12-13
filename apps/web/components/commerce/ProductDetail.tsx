@@ -34,7 +34,7 @@ type Listing = {
   reviewedVariantKey?: string;
   marketProvisional: boolean;
 };
-type Destination = { listingId: string; trackedUrl: string | null; nativeProductRef: string | null; reviewState: string; version: number; accountId: string | null };
+type Destination = { id: string; listingId: string; trackedUrl: string | null; nativeProductRef: string | null; reviewState: string; version: number; accountId: string | null };
 type Fact = {
   id: string;
   skuId: string;
@@ -60,7 +60,7 @@ type Fact = {
   } | null;
 };
 type Media = { id: string; skuId: string; role: string; url: string };
-type Account = { id: string; label: string; market: string; configured: boolean };
+type Account = { program: string; id: string; label: string; market: string; configured: boolean };
 type Market = { id: string; label: string; currency: string; locales: string[] };
 type LocalName = { id: string; skuId: string; market: string; locale: string; name: string };
 type Snapshot = { id: string; listingId: string; title: string };
@@ -226,7 +226,7 @@ export function ProductDetail({
 
   useEffect(() => {
     if (openReferences) return;
-    setTab("overview");
+    setTab(new URLSearchParams(location.search).get("tab") === "markets" ? "markets" : "overview");
   }, [productId, openReferences]);
 
   useEffect(() => {
@@ -412,7 +412,8 @@ export function ProductDetail({
           </div>
           <div className="flex shrink-0 items-center gap-3">
             <button type="button" className="text-[12px] font-semibold text-[#652DFF]" onClick={onBack} data-back-products>Products</button>
-            <Btn type="button" onClick={() => { setCreating(true); setTab("overview"); }}>Create UGC</Btn>
+            <button className="text-xs font-semibold text-[#652DFF]" onClick={() => { setCreating(true); setTab("overview"); }}>Advanced</button>
+            <Link className="rounded-lg bg-[#652DFF] px-4 py-2 text-sm font-semibold text-white" href={"/create/ugc?product=" + encodeURIComponent(productId)}>Create UGC</Link>
           </div>
         </div>
         <div className="mt-3 flex gap-1 overflow-x-auto" role="tablist" aria-label="Product detail">
@@ -500,7 +501,7 @@ export function ProductDetail({
                 {markets.map((market) => {
                   const base = copyTarget(market.id);
                   const suggestion = base.action === "add-affiliate" ? catalog?.trackedSuggestions?.[base.listingId] || "" : "";
-                  const target = base.action === "copy" || !/^https?:\/\//i.test(suggestion) ? base : { action: "copy" as const, url: suggestion, listingId: base.listingId };
+                  const target = base.action !== "add-affiliate" || !/^https?:\/\//i.test(suggestion) ? base : { action: "copy" as const, url: suggestion, listingId: base.listingId };
                   return (
                     <li key={market.id} className="border-t border-[#F3F4F8] py-2">
                       <div className="flex min-w-0 flex-col gap-1">
@@ -618,10 +619,11 @@ export function ProductDetail({
                 await load();
                 return json as { extracted?: boolean; title?: string; image?: string; seller?: string; error?: string; variantQuery?: string };
               }}
+              onConfirmLink={(listingId, destinationId) => post({ op: "review-destination", listingId, destinationId }, "Link confirmed for this market.")}
               onDestination={async (listingId, trackedUrl) => {
-                const account = (catalog?.accounts || []).find((row) => row.market === market.id && row.configured);
-                if (!account) throw new Error(`No ${market.label} affiliate account is configured.`);
-                const res = await fetch("/api/commerce/catalog", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ op: "add-destination", listingId, accountId: account.id, destinationType: "URL_LINK", trackedUrl }) });
+                const shop = listings.find((row) => row.id === listingId)?.marketplace;
+                const account = catalog?.accounts.find((row) => row.market === market.id && row.program === shop && row.configured);
+                const res = await fetch("/api/commerce/catalog", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ op: "add-destination", listingId, accountId: account?.id || "manual", destinationType: "URL_LINK", trackedUrl }) });
                 const json = await res.json();
                 if (!res.ok) throw new Error(json.error || "Could not save that affiliate link.");
                 await load();
@@ -681,6 +683,7 @@ function MarketCard({
   onCopy,
   onImport,
   onDestination,
+  onConfirmLink,
   onSaveLocal,
   onPrefer,
   onReview,
@@ -704,6 +707,7 @@ function MarketCard({
   manualUrl: string;
   onCopy: (url: string) => void;
   onImport: (sourceUrl: string) => Promise<{ extracted?: boolean; title?: string; image?: string; seller?: string; error?: string; variantQuery?: string }>;
+  onConfirmLink: (listingId: string, destinationId: string) => void;
   onDestination: (listingId: string, trackedUrl: string) => Promise<void>;
   onSaveLocal: (locale: string, name: string) => Promise<boolean>;
   onPrefer: (listingId: string) => void;
@@ -820,6 +824,11 @@ function MarketCard({
         ) : (
           <button type="button" className="font-semibold text-[#652DFF]" data-add-affiliate={market.id} onClick={openAffiliate}>Add affiliate link</button>
         )}
+        {current && dest?.reviewState === "UNVERIFIED" && savedUrl && listingMatchStatus(current) === "confirmed" ? (
+          <button type="button" className="mt-2 font-semibold text-[#652DFF]" onClick={() => {
+            if (window.confirm("Confirm this affiliate link leads to the same SKU in " + market.label + "?\n\n" + savedUrl)) onConfirmLink(current.id, dest.id);
+          }}>Review affiliate link</button>
+        ) : dest?.reviewState === "REVIEWED" ? <p className="mt-2 text-green-700">Link confirmed</p> : null}
         {manualUrl ? <input className={inputClass + " mt-2"} readOnly value={manualUrl} aria-label="Copy this link manually" onFocus={(event) => event.currentTarget.select()} /> : null}
       </td>
     </tr>
@@ -878,7 +887,7 @@ function MarketCard({
               }).finally(() => { if (token === generation.current) setBusy(""); });
             }}>
               <p className="font-semibold">{market.label} · Affiliate URL</p>
-              {!accounts.length ? <p className="text-[#B91C1C]">No affiliate account is configured for this market.</p> : null}
+              {!accounts.length ? <p className="text-[#6B7280]">Paste a tracked TikTok Shop or Amazon AU/SG link. Other shops require a matching account.</p> : null}
               <input ref={mode === "affiliate" ? urlRef : undefined} className={inputClass + " mt-0 text-sm"} value={affiliateUrl} aria-label={`${market.id} affiliate URL`} placeholder="https://" onChange={(event) => setAffiliateUrl(event.target.value)} required />
               <div className="flex flex-wrap gap-3">
                 <button type="submit" className="rounded-lg bg-[#652DFF] px-3 py-1.5 text-sm font-semibold text-white" disabled={busy === "affiliate"}>{busy === "affiliate" ? "Saving…" : "Save"}</button>

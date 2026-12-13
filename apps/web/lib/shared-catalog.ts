@@ -1,3 +1,4 @@
+import { TARGET_MARKETS, isTargetMarket, productMarketId } from "./markets";
 import { randomUUID } from "node:crypto";
 import fs from "node:fs";
 import path from "node:path";
@@ -8,31 +9,11 @@ import { skuIdentityUrl } from "./product-import";
 import { listProducts, type Product } from "./products";
 import { listingMatchStatus, variantSelectionId } from "./shopee-affiliate-link";
 
-/** Pilot markets. A domain is only a hint until someone confirms it. */
-export const CATALOG_MARKETS = [
-  { id: "ID", label: "Indonesia", locales: ["id-ID"], currency: "IDR" },
-  { id: "MY", label: "Malaysia", locales: ["ms-MY", "en-MY"], currency: "MYR" },
-  { id: "SG", label: "Singapore", locales: ["en-SG"], currency: "SGD" },
-  { id: "TH", label: "Thailand", locales: ["th-TH"], currency: "THB" },
-  { id: "US", label: "United States", locales: ["en-US"], currency: "USD" },
-] as const;
+export const CATALOG_MARKETS = TARGET_MARKETS;
 
 export type CatalogMarketId = (typeof CATALOG_MARKETS)[number]["id"];
 export type FactKind = "LISTING" | "CONTENTS" | "USE" | "REFERENCE" | "AGE";
 export type FactState = "EXTRACTED" | "CONFIRMED" | "CONFLICTED" | "REJECTED";
-
-const MARKET_HINT: Record<string, CatalogMarketId> = {
-  com: "US",
-  us: "US",
-  "co.id": "ID",
-  id: "ID",
-  "com.my": "MY",
-  my: "MY",
-  sg: "SG",
-  "com.sg": "SG",
-  "co.th": "TH",
-  th: "TH",
-};
 
 const PLACEMENTS = ["TIKTOK", "REELS", "SHORTS", "SHOPEE_VIDEO", "DEMAND_GEN"] as const;
 const WORKSPACE = "local";
@@ -278,18 +259,8 @@ export function shortDisplayName(title: string) {
 }
 
 export function hintMarket(product: { market?: string; sourceUrl?: string }): CatalogMarketId | null {
-  const direct = MARKET_HINT[(product.market || "").toLowerCase()];
-  if (direct) return direct;
-  try {
-    const host = new URL(product.sourceUrl || "").hostname.replace(/^www\./, "").toLowerCase();
-    const amazon = host.match(/^amazon\.([a-z.]+)$/);
-    if (amazon && MARKET_HINT[amazon[1]]) return MARKET_HINT[amazon[1]];
-    const shopee = host.match(/(?:^|\.)shopee\.([a-z.]+)$/);
-    if (shopee && MARKET_HINT[shopee[1]]) return MARKET_HINT[shopee[1]];
-  } catch {
-    /* manual row */
-  }
-  return null;
+  const id = productMarketId(product);
+  return isTargetMarket(id) ? id : null;
 }
 
 export function marketOf(id: string) {
@@ -313,7 +284,7 @@ export function accountsFromPrograms(): CatalogAccount[] {
   const amazon = Boolean(getProgramTag("amazon"));
   const shopee = getShopeeMarkets();
   const rows: CatalogAccount[] = [{ id: "amazon:US", program: "amazon", market: "US", label: "Amazon Associates", configured: amazon }];
-  (["ID", "MY", "SG", "TH"] as const).forEach((market) => {
+  (["ID", "MY", "SG", "TH", "PH"] as const).forEach((market) => {
     const key = market.toLowerCase() as ShopeeMarket;
     rows.push({
       id: `shopee:${market}`,
@@ -498,7 +469,7 @@ export function addCatalogListing(input: {
 }) {
   if (input.workspaceId && input.workspaceId !== WORKSPACE) throw new Error("This workspace cannot use that catalog id.");
   const market = marketOf(input.market);
-  if (!market) throw new Error("Market must be Indonesia, Malaysia, Singapore, Thailand, or the United States.");
+  if (!market) throw new Error("Select a supported target market.");
   const sourceUrl = assertHttpUrl(input.sourceUrl);
   const db = readSharedCatalog();
   const sku = requireSku(db, input.skuId);
@@ -586,7 +557,10 @@ export function addDestinationVersion(input: {
   const listing = db.listings.find((row) => row.id === input.listingId);
   if (!listing || !listing.market) throw new Error("Confirm the listing market before saving a destination.");
   const account = input.accounts.find((row) => row.id === input.accountId);
-  if (!account || !accountFits(account, listing.market, listing.marketplace)) {
+  // Pasted links for shops with no program adapter have no managed account.
+  const manual = input.accountId === "manual" && input.destinationType === "URL_LINK" &&
+    (listing.marketplace === "tiktok-shop" || (listing.marketplace === "amazon" && ["AU", "SG"].includes(listing.market)));
+  if (!manual && (!account || !accountFits(account, listing.market, listing.marketplace))) {
     throw new Error("That account is not configured for this listing's market.");
   }
   const destinationType = input.destinationType === "NATIVE_PRODUCT_TAG" ? "NATIVE_PRODUCT_TAG" : "URL_LINK";
@@ -604,7 +578,7 @@ export function addDestinationVersion(input: {
     id: randomUUID(),
     listingId: listing.id,
     market: listing.market,
-    accountId: account.id,
+    accountId: manual ? null : account!.id,
     destinationType,
     trackedUrl,
     nativeProductRef,
@@ -615,6 +589,27 @@ export function addDestinationVersion(input: {
   db.destinations.push(destination);
   writeFile(db);
   return { destination, db };
+}
+
+/** A human review binds this exact URL version to an already reviewed listing. */
+export function reviewDestination(listingId: string, destinationId: string) {
+  const db = readSharedCatalog();
+  const listing = db.listings.find((item) => item.id === listingId);
+  const dest = db.destinations.filter((item) => item.listingId === listingId).sort((a, b) => b.version - a.version)[0];
+  if (!listing || listing.marketProvisional || listing.availability === "UNAVAILABLE" || listingMatchStatus(listing) !== "confirmed") {
+    throw new Error("Confirm the exact SKU on this listing first.");
+  }
+  if (!dest?.trackedUrl || dest.id !== destinationId || dest.reviewState !== "UNVERIFIED" || dest.market !== listing.market) {
+    throw new Error("Reload and check the latest affiliate link.");
+  }
+  assertHttpUrl(dest.trackedUrl);
+  for (const url of [listing.sourceUrl, dest.trackedUrl]) {
+    const hint = productMarketId({ sourceUrl: url });
+    if (hint && hint !== listing.market) throw new Error("The shop country does not match this market.");
+  }
+  dest.reviewState = "REVIEWED";
+  writeFile(db);
+  return dest;
 }
 
 export function setMarketPreference(skuId: string, market: string, listingId: string) {
@@ -814,8 +809,8 @@ function sameLocalName(row: CatalogLocalName, skuId: string, market: CatalogMark
 /** Upsert one local name on the existing SKU. A blank name removes the override. */
 export function setCatalogLocalName(skuId: string, market: string, locale: string, name: string) {
   const parsed = marketOf(market);
-  if (!parsed) throw new Error("Market must be Indonesia, Malaysia, Singapore, Thailand, or the United States.");
-  if (!parsed.locales.includes(locale as (typeof parsed.locales)[number])) throw new Error(`${parsed.label} does not use ${locale}.`);
+  if (!parsed) throw new Error("Select a supported target market.");
+  if (!parsed.locales.some((id) => id === locale)) throw new Error(`${parsed.label} does not use ${locale}.`);
   const cleaned = name.replace(/\s+/g, " ").trim();
   if (cleaned.length > 80) throw new Error("Keep the local name under 80 characters.");
   const db = readSharedCatalog();
@@ -903,8 +898,8 @@ export function resolveCommercialContext(input: {
   const sku = db.skus.find((row) => row.id === input.skuId);
   if (!sku) throw new Error("SKU not found");
   const market = marketOf(input.market);
-  if (!market) throw new Error("Market must be Indonesia, Malaysia, Singapore, Thailand, or the United States.");
-  if (!market.locales.includes(input.locale as (typeof market.locales)[number])) throw new Error(`${market.label} does not use ${input.locale}.`);
+  if (!market) throw new Error("Select a supported target market.");
+  if (!market.locales.some((id) => id === input.locale)) throw new Error(`${market.label} does not use ${input.locale}.`);
   if (!PLACEMENTS.includes(input.placement as (typeof PLACEMENTS)[number])) throw new Error("Unknown placement.");
   const listings = db.listings.filter((row) => row.skuId === sku.id && row.market === market.id && row.variantReview !== "REJECTED");
   const listing = input.listingId ? listings.find((row) => row.id === input.listingId) || null : preferredListing(db, sku.id, market.id);

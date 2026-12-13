@@ -796,6 +796,7 @@ export function CharacterStudio({
               <span className={cn("absolute top-0.5 h-4 w-4 rounded-full bg-white transition", publicOn ? "left-4" : "left-0.5")} />
             </button>
           </label>
+          <Link className="rounded-full bg-[#652DFF] px-3 py-1 text-[12px] font-semibold text-white" href={"/create/ugc?character=" + encodeURIComponent(character.id)}>Create UGC</Link>
           <Link
             href={`/create/characters/${character.id}`}
             className="rounded-full border border-[#E5E7EB] px-3 py-1 text-[12px] font-semibold"
@@ -2557,7 +2558,7 @@ function GenerateImageCanvas({
             stills={shotStills}
             onAdd={(text) => {
               const previous = shots.map((s) => compileShotPrompt(s, hair).trim());
-              setPrompt((prev) => descriptionWithShot(prev, text, previous));
+              setPrompt(descriptionWithShot(prompt, text, previous));
             }}
           />
           <PresetPicker

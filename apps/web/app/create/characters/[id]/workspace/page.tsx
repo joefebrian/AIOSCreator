@@ -91,7 +91,7 @@ function WorkspaceInner() {
         if (job.status === "failed") throw new Error(job.error || "failed");
         load();
         if (job.mediaUrl) {
-          setClips((prev) => [job, ...prev.filter((c) => c.id !== job.id)]);
+          setClips((prev) => [{ ...job, createdAt: job.createdAt || new Date().toISOString() }, ...prev.filter((c) => c.id !== job.id)]);
         }
       } catch (err) {
         setError(err instanceof Error ? err.message : String(err));

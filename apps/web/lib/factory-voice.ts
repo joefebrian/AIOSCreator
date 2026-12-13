@@ -17,6 +17,11 @@ const VOICES: Record<string, string> = {
   "en-sg": "en-SG-LunaNeural",
   sg: "en-SG-LunaNeural",
   "en-my": "en-US-AriaNeural",
+  "fil-ph": "fil-PH-BlessicaNeural",
+  ph: "fil-PH-BlessicaNeural",
+  "en-ph": "en-PH-RosaNeural",
+  "en-au": "en-AU-NatashaNeural",
+  au: "en-AU-NatashaNeural",
   "en-us": "en-US-AriaNeural",
   us: "en-US-AriaNeural",
 };
