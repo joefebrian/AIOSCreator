@@ -196,7 +196,7 @@ async function glance(poster: string) {
         },
       ],
       ...(/dashscope|aliyuncs/i.test(client.baseURL) ? { extra_body: { enable_thinking: false } } : {}),
-    } as OpenAI.Chat.ChatCompletionCreateParamsNonStreaming);
+    } as import("openai").default.Chat.ChatCompletionCreateParamsNonStreaming);
     const text = (completion.choices[0]?.message?.content || "").replace(/\s+/g, " ").trim().slice(0, 240);
     const tokens = (completion.usage?.prompt_tokens || 0) + (completion.usage?.completion_tokens || 0);
     logCloudUsage({

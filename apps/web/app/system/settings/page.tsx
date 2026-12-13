@@ -80,7 +80,6 @@ const MODEL_LABEL: Record<string, string> = {
   "gpt-image-2": "GPT Image 2",
   "seedream-5-pro": "Seedream 5.0",
   "seedream-5-lite": "Seedream 5.0 Lite",
-  "seedream-4-5": "Seedream 4.5",
   "muse-image-1.0": "Muse Image 1.0",
   "qwen-image-3.0": "Qwen Image 3.0 Pro",
   "seedream-4-5": "Seedream 4.5",

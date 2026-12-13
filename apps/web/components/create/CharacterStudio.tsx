@@ -2557,7 +2557,7 @@ function GenerateImageCanvas({
             stills={shotStills}
             onAdd={(text) => {
               const previous = shots.map((s) => compileShotPrompt(s, hair).trim());
-              setPrompt((prev) => descriptionWithShot(prev, text, previous));
+              setPrompt(descriptionWithShot(prompt, text, previous));
             }}
           />
           <PresetPicker

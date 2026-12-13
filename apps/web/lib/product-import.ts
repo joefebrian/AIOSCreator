@@ -79,9 +79,10 @@ function jsonLdProduct(html: string) {
       if (!p) continue;
       const images = [] as string[];
       const img = p.image;
-      if (typeof img === "string") images.push(img);
-      else if (Array.isArray(img)) for (const x of img) if (typeof x === "string") images.push(x);
-      else if (img?.url) images.push(img.url);
+      for (const entry of Array.isArray(img) ? img : [img]) {
+        const url = typeof entry === "string" ? entry : entry?.url;
+        if (typeof url === "string") images.push(url);
+      }
       const offer = Array.isArray(p.offers) ? p.offers[0] : p.offers;
       const rawPrice =
         typeof offer?.price === "string" || typeof offer?.price === "number"

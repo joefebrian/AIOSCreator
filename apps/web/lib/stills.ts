@@ -47,7 +47,7 @@ export async function generateStill(
     } catch (err) {
       const msg = err instanceof Error ? err.message : String(err);
       if (
-        (engine === "marketing-studio-image" || engine.startsWith("seedance") || engine === "kling-3-0-std") &&
+        (engine === "marketing-studio-image" || engine.startsWith("seedance")) &&
         /401|Invalid credentials|upload URL failed/i.test(msg) &&
         hasRef
       ) {

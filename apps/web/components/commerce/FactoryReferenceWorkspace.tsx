@@ -268,7 +268,10 @@ export function FactoryReferenceWorkspace({
   function edit(id: string, patch: Partial<Draft>) {
     const scene = scenes.find((item) => item.beat.id === id);
     if (!scene) return;
-    setDrafts((current) => ({ ...current, [id]: { spoken: scene.spoken, action: scene.action, onScreen: scene.onScreen, delivery: scene.delivery, performance: scene.performance, heldSpeech: current[id]?.heldSpeech || scene.beat.spoken || "", ...current[id], ...patch } }));
+    setDrafts((current) => ({ ...current, [id]: {
+      ...(current[id] ?? { spoken: scene.spoken, action: scene.action, onScreen: scene.onScreen, delivery: scene.delivery, performance: scene.performance, heldSpeech: scene.beat.spoken || "" }),
+      ...patch,
+    } }));
     if (patch.spoken != null && take?.beatId === id && take.spoken !== patch.spoken) setTake(null);
   }
 
@@ -782,7 +785,7 @@ function VoiceLine({ scene, take }: { scene: { beat: Beat; spoken: string }; tak
 }
 
 function CreatorDialog({ mode, anchor, look, market, choices, busy, onClose, onSetup }: { mode: string; anchor: Anchor | null; look: CreatorLook | null; market: string; choices: Anchor[]; busy: boolean; onClose: () => void; onSetup: (patch: SetupPatch) => Promise<boolean> }) {
-  const [nextMode, setNextMode] = useState(mode === "HANDS" || mode === "SUPPLIED_ADULT" ? mode : "GENERATED_ADULT");
+  const [nextMode, setNextMode] = useState<NonNullable<SetupPatch["creatorMode"]>>(mode === "HANDS" || mode === "SUPPLIED_ADULT" ? mode : "GENERATED_ADULT");
   const [face, setFace] = useState(anchor?.mediaId || "");
   const [presentation, setPresentation] = useState<CreatorLook["presentation"] | "">(look?.presentation || "");
   const [age, setAge] = useState<CreatorLook["age"] | "">(look?.age || "");

@@ -63,7 +63,7 @@ async function main() {
   setUgcReferencesRootForTests(dir);
   setFactoryV2RootForTests(dir);
 
-  const tracked = "https://example.com/wiper?sub_id=aioscreator&keep=1";
+  const tracked: string = "https://example.com/wiper?sub_id=aioscreator&keep=1";
   const copy = affiliateCopyTarget({
     skuId: "sku-1",
     market: "US",

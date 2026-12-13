@@ -815,7 +815,7 @@ function sameLocalName(row: CatalogLocalName, skuId: string, market: CatalogMark
 export function setCatalogLocalName(skuId: string, market: string, locale: string, name: string) {
   const parsed = marketOf(market);
   if (!parsed) throw new Error("Market must be Indonesia, Malaysia, Singapore, Thailand, or the United States.");
-  if (!parsed.locales.includes(locale as (typeof parsed.locales)[number])) throw new Error(`${parsed.label} does not use ${locale}.`);
+  if (!parsed.locales.some((id) => id === locale)) throw new Error(`${parsed.label} does not use ${locale}.`);
   const cleaned = name.replace(/\s+/g, " ").trim();
   if (cleaned.length > 80) throw new Error("Keep the local name under 80 characters.");
   const db = readSharedCatalog();
@@ -904,7 +904,7 @@ export function resolveCommercialContext(input: {
   if (!sku) throw new Error("SKU not found");
   const market = marketOf(input.market);
   if (!market) throw new Error("Market must be Indonesia, Malaysia, Singapore, Thailand, or the United States.");
-  if (!market.locales.includes(input.locale as (typeof market.locales)[number])) throw new Error(`${market.label} does not use ${input.locale}.`);
+  if (!market.locales.some((id) => id === input.locale)) throw new Error(`${market.label} does not use ${input.locale}.`);
   if (!PLACEMENTS.includes(input.placement as (typeof PLACEMENTS)[number])) throw new Error("Unknown placement.");
   const listings = db.listings.filter((row) => row.skuId === sku.id && row.market === market.id && row.variantReview !== "REJECTED");
   const listing = input.listingId ? listings.find((row) => row.id === input.listingId) || null : preferredListing(db, sku.id, market.id);

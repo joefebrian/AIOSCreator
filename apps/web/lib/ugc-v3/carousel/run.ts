@@ -22,7 +22,7 @@ type Slide = {
   scene: string;
   framing: string;
   lighting: string;
-  text: { content: string; style: string; position: string; words: number } | null;
+  text: { content: string; pattern?: string; style: string; position: string; words: number } | null;
 };
 
 export type Starter = {

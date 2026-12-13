@@ -47,7 +47,7 @@ export async function GET() {
 
   const seen = new Set<string>();
   const clips: { id: string; url: string; model?: string; createdAt: string; productId?: string }[] = [];
-  for (const c of [...jobClips, ...fileClips.map((f) => ({ id: f.id, url: f.url, createdAt: f.createdAt }))]) {
+  for (const c of [...jobClips, ...fileClips.map((f) => ({ id: f.id, url: f.url, createdAt: f.createdAt, productId: undefined }))]) {
     if (seen.has(c.url)) continue;
     seen.add(c.url);
     clips.push({ ...c, productId: c.productId || productIdForUrl(c.url) });

@@ -754,7 +754,7 @@ export function createFactoryProduction(input: {
   if (!key) throw new Error("Missing idempotency key");
   const market = marketOf(input.market);
   if (!market) throw new Error("Market must be Indonesia, Malaysia, Singapore, Thailand, or the United States");
-  if (!market.locales.includes(input.locale as (typeof market.locales)[number])) {
+  if (!market.locales.some((id) => id === input.locale)) {
     throw new Error(`${market.label} does not use ${input.locale}`);
   }
   if (!FACTORY_V2_PLACEMENTS.some((row) => row.id === input.placement)) throw new Error("Unknown placement");
@@ -1840,7 +1840,7 @@ export function setProductionLocale(productionId: string, expectedRevision: numb
   const production = requireProduction(db, productionId, expectedRevision);
   if (production.planApprovedAt || production.providerJobId) throw new Error("The approved plan stays as saved.");
   const market = FACTORY_V2_MARKETS.find((row) => row.id === production.market);
-  if (!market || !market.locales.includes(locale as (typeof market.locales)[number])) {
+  if (!market || !market.locales.some((id) => id === locale)) {
     throw new Error(`${production.market} does not use ${locale}.`);
   }
   if (production.locale === locale) return production;
@@ -2230,7 +2230,7 @@ export function forkFactoryProduction(input: {
 }) {
   const market = marketOf(input.market);
   if (!market) throw new Error("Unknown market");
-  if (!market.locales.includes(input.locale as (typeof market.locales)[number])) throw new Error(`${market.label} does not use ${input.locale}`);
+  if (!market.locales.some((id) => id === input.locale)) throw new Error(`${market.label} does not use ${input.locale}`);
   if (!FACTORY_V2_PLACEMENTS.some((row) => row.id === input.placement)) throw new Error("Unknown placement");
   const db = readFactoryV2();
   const source = requireProduction(db, input.productionId, input.expectedRevision);

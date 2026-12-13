@@ -115,7 +115,7 @@ export function UgcHome({ tab }: { tab: string }) {
   const product = products.find((row) => row.id === brand?.productId);
   const person = people.find((row) => row.id === characterId) || people[0];
   const preview = jobs.find((row) => row.id === jobId) || jobs.find((row) => row.starterId === starterId && row.brandId === brandId) || null;
-  const frames = preview?.slides?.length ? preview.slides : (starter?.slides || []).map((row) => ({ slide: row.index, role: row.role, text: row.text }));
+  const frames: CarouselSlide[] = preview?.slides?.length ? preview.slides : (starter?.slides || []).map((row) => ({ slide: row.index, role: row.role, text: row.text }));
   const frame = frames[slideAt] || frames[0];
   const aspect = starter?.aspect || "9:16";
   const personSlides = (starter?.slides || []).some((row) => row.personVisible);

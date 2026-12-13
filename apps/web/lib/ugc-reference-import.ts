@@ -667,7 +667,7 @@ export async function startUgcReferenceImport(input: {
       writeDb(db);
       return existing;
     }
-    if (existing && existing.status !== "failed" && existing.status !== "ready") return existing;
+    if (existing && existing.status !== "failed") return existing;
     if (existing?.status === "failed") {
       if (existing.attempt >= MAX_ATTEMPTS && !input.retry) return existing;
       existing.status = "queued";

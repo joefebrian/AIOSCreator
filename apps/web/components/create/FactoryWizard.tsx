@@ -739,7 +739,7 @@ export function FactoryWizard() {
                 {mode === "duplicate" ? <p className="font-semibold text-[#374151]">Generate uses the photo selected above as the only product.</p> : mode === "new" ? null : <>
                 <label className="inline-flex items-center gap-2 font-semibold"><input type="checkbox" checked={draft?.replaceProduct !== false} onChange={(event) => void save({ replaceProduct: event.target.checked })} />Replace product</label>
                 <label className="inline-flex items-center gap-2 font-semibold"><input type="checkbox" checked={draft?.replaceCreator === true} onChange={(event) => void save({ replaceCreator: event.target.checked })} />Replace person</label>
-                <label className="inline-flex items-center gap-2 font-semibold"><input type="checkbox" checked={mode === "new" || draft?.replaceDialogue === true} disabled={mode === "new"} onChange={(event) => void save({ replaceDialogue: event.target.checked })} />Change dialogue</label>
+                <label className="inline-flex items-center gap-2 font-semibold"><input type="checkbox" checked={draft?.replaceDialogue === true} onChange={(event) => void save({ replaceDialogue: event.target.checked })} />Change dialogue</label>
                 <label className="font-semibold">Audio
                   <select className={inputClass} aria-label="Audio policy" value={draft?.audioPolicy || "preserve"} onChange={(event) => void save({ audioPolicy: event.target.value })}>
                     <option value="preserve">Keep source audio</option>

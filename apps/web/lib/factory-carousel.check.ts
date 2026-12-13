@@ -2,7 +2,7 @@ import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
 import { spawn } from "node:child_process";
-import { fixtureCarousel, parseCarouselCopy, saveCarouselSlide, storeCarousel } from "./factory-carousel";
+import { fixtureCarousel, readCarousel, parseCarouselCopy, saveCarouselSlide, storeCarousel } from "./factory-carousel";
 import { exportCarouselFiles, zipStore } from "./factory-carousel-export";
 import { commitFactoryDb, createFactoryProduction, readFactoryV2, setFactoryV2RootForTests } from "./ugc-factory-v2";
 
@@ -45,7 +45,7 @@ async function main() {
   try { storeCarousel(sg.production.id, sg.production.revision, doc, "MY"); } catch { leaked = true; }
   check("a late other-market response is refused", leaked);
   const edited = saveCarouselSlide(my.production.id, saved.revision, "slide-1", { headline: "Edited hook" });
-  check("an edit stays on the same five slides", edited.carousel?.slides?.length === 5 && (edited.carousel as { slides: { headline: string }[] }).slides[0].headline === "Edited hook");
+  check("an edit stays on the same five slides", edited.carousel?.slides?.length === 5 && readCarousel(my.production.id).carousel?.slides[0].headline === "Edited hook");
   const video = createFactoryProduction({ idempotencyKey: "video", product, market: "US", locale: "en-US", placement: "TIKTOK", durationSec: 15 });
   check("a video draft is not turned into a carousel", video.production.planningMode !== "CAROUSEL");
 

@@ -176,7 +176,7 @@ function cleanMarket(market: string | null | undefined, locale: string | null | 
   if (!marketId && !localeId) return { market: null, locale: null };
   const row = CATALOG_MARKETS.find((item) => item.id === marketId);
   if (!row) throw new Error("Market must be Indonesia, Malaysia, Singapore, Thailand, or the United States.");
-  if (localeId && !row.locales.includes(localeId as (typeof row.locales)[number])) throw new Error(`${row.label} does not use ${localeId}.`);
+  if (localeId && !row.locales.some((id) => id === localeId)) throw new Error(`${row.label} does not use ${localeId}.`);
   return { market: row.id, locale: localeId || null };
 }
 
@@ -452,7 +452,7 @@ export function setUgcReferenceRelation(input: { workspaceId?: string; productId
   const db = readDb();
   const row = db.references.find((item) => item.id === input.referenceId && item.productId === input.productId);
   if (!row) throw new Error("Reference not found");
-  row.relation = !relation || relation === "UNREVIEWED" ? null : relation;
+  row.relation = relation === "SAME_PRODUCT" || relation === "SAME_CATEGORY" || relation === "STYLE_ONLY" ? relation : null;
   row.relationBasis = relation === "SAME_PRODUCT" ? basis : null;
   row.updatedAt = now();
   writeDb(db);

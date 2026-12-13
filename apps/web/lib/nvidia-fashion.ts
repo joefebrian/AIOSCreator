@@ -31,7 +31,7 @@ export function fashionPromptModel(id?: string) {
   return FASHION_PROMPT_MODELS.some((row) => row.id === id) ? id! : FASHION_PROMPT_MODELS[0].id;
 }
 
-export async function rewriteFashionPrompt(project: FashionProject, model = FASHION_PROMPT_MODELS[0].id) {
+export async function rewriteFashionPrompt(project: FashionProject, model: string = FASHION_PROMPT_MODELS[0].id) {
   const key = config().apiKey?.trim();
   if (!key) throw new Error("NVIDIA API key is missing.");
   const chosen = fashionPromptModel(model);

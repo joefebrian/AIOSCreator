@@ -177,7 +177,7 @@ async function main() {
     threw = true;
   }
   check("sample claim blocked", threw);
-  check("blocked line unchanged", readFactoryV2().benchmark.referenceScript.lines.find((line) => line.beatId === "b-end")?.structureOnly.startsWith("Stop on the product"));
+  check("blocked line unchanged", readFactoryV2().benchmark.referenceScript.lines.find((line) => line.beatId === "b-end")?.structureOnly.startsWith("Stop on the product") === true);
   check("default duration", first.production.durationMs === 30000);
   check("operator override", first.production.decision?.decisionSource === "OPERATOR");
   const extracted = readFactoryV2().facts.find((row) => row.statement === "Wipes glass");

@@ -117,7 +117,7 @@ export function loadWizardSheet(catalogProductId: string, market: string, locale
   if (!link) throw new Error("This product is not in the shared catalog yet.");
   const marketRow = FACTORY_V2_MARKETS.find((row) => row.id === market);
   if (!marketRow) throw new Error("Choose a market.");
-  const locales = [...marketRow.locales];
+  const locales: string[] = [...marketRow.locales];
   const pickedLocale = locales.includes(locale) ? locale : locales[0];
   const facts = catalog.facts.filter((row) => row.skuId === link.skuId);
   const listing = facts.flatMap((row) => {
@@ -247,7 +247,7 @@ export async function readDuplicateReference(referenceId: string) {
   let raw = "{}";
   let model = "evidence-only";
   const cfg = factoryOpenRouterConfig();
-  if (cfg.apiKey && evidence.filePresent) {
+  if (cfg.apiKey && stat && evidence.status !== "failed") {
     assertSpendAllowed({ model: FLASH_MODEL, tokens: 1500 });
     const client = llmClient({ apiKey: cfg.apiKey, baseURL: cfg.baseURL, model: FLASH_MODEL, headers: cfg.headers, source: "settings", name: "DeepSeek Flash" });
     const started = Date.now();
@@ -595,7 +595,7 @@ export async function beginWizardClips(draft: WizardDraft) {
       takes,
       productLink: draft.productLink,
       faceInFrame,
-      action: faceInFrame ? template.blurb : action,
+      action: faceInFrame && template ? template.blurb : action,
     }), voiceLine(spokenVoice, !silent)].filter(Boolean).join("\n");
   }
   if (needsScript && editing) {

@@ -500,7 +500,7 @@ export function ProductDetail({
                 {markets.map((market) => {
                   const base = copyTarget(market.id);
                   const suggestion = base.action === "add-affiliate" ? catalog?.trackedSuggestions?.[base.listingId] || "" : "";
-                  const target = base.action === "copy" || !/^https?:\/\//i.test(suggestion) ? base : { action: "copy" as const, url: suggestion, listingId: base.listingId };
+                  const target = base.action !== "add-affiliate" || !/^https?:\/\//i.test(suggestion) ? base : { action: "copy" as const, url: suggestion, listingId: base.listingId };
                   return (
                     <li key={market.id} className="border-t border-[#F3F4F8] py-2">
                       <div className="flex min-w-0 flex-col gap-1">
