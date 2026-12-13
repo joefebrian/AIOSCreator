@@ -77,9 +77,7 @@ export function patchSpent() {
   }
 }
 
-let activeLedger: "main" | "patch" = "main";
-
-function charge(label: string, usd: number, ledger: "main" | "patch" = activeLedger) {
+function charge(label: string, usd: number, ledger: "main" | "patch") {
   if (ledger === "patch") {
     const cap = carouselSettings().patchCapUsd;
     const spent = patchSpent();
@@ -143,7 +141,7 @@ function shortName(title: string) {
 }
 
 export function ensureBrands(): Brand[] {
-  const stored = readBrandStore().brands;
+  const stored = readBrandStore().brands || [];
   return listProducts().map((product) => {
     const known = stored.find((row) => row.productId === product.id);
     const name = shortName(product.title);
@@ -154,6 +152,17 @@ export function ensureBrands(): Brand[] {
       mustWords: [], banned: known?.banned || [], spelling: name, claims: [],
     };
   });
+}
+
+// The legacy plate and measurement CLIs must never use arbitrary catalog positions.
+export function demoBrands() {
+  const products = listProducts();
+  const brands = ensureBrands();
+  const byTitle = (pattern: RegExp) => brands.find((brand) => brand.productId === products.find((item) => pattern.test(item.title))?.id);
+  const medicube = byTitle(/medicube/i);
+  const tumbler = byTitle(/tumbler|civan|civago/i);
+  if (!medicube || !tumbler) throw new Error("Load the two demo products before running the measurement CLI.");
+  return [medicube, tumbler];
 }
 
 export function linesFor(starter: Starter, brand: Brand, selected?: Variant) {
@@ -178,13 +187,13 @@ function faceScore(still: string, frame: string) {
   return (JSON.parse(line) as { cosine?: number | null }).cosine ?? null;
 }
 
-async function visionYes(file: string, question: string): Promise<boolean | null> {
+async function visionYes(ledger: "main" | "patch", file: string, question: string): Promise<boolean | null> {
   try {
     const acc = getDashscopeImageAccount();
     const model = plateSettings().outfitModel;
     if (!acc?.apiKey || !model) return null;
     allow(model, "text");
-    charge("vlm", 0.01);
+    charge("vlm", 0.01, ledger);
     const b64 = fs.readFileSync(file).toString("base64");
     const endpoint = "https://dashscope-intl.aliyuncs.com/compatible-mode/v1/chat/completions";
     const res = await fetch(endpoint, {
@@ -237,7 +246,7 @@ export async function renderCarousel(opts: {
   postFooter?: string;
   progress?: (step: string) => void;
 }) {
-  activeLedger = opts.ledger || "main";
+  const ledger = opts.ledger || "main";
   const local = opts.engineId === "photos";
   const engine = local ? { usd: 0 } : carouselSettings().engines.find((row) => row.id === opts.engineId);
   if (!engine) throw new Error("Pick an image model from ugc-v3.models.json.");
@@ -320,16 +329,16 @@ export async function renderCarousel(opts: {
     if (engine.usd > 0) allow(opts.engineId, "image");
     else assertSpendAllowed({ model: opts.engineId, units: 1 });
     let usd = engine.usd || 0;
-    charge(`${opts.starter.id} slide ${slide.index}`, usd);
+    charge(`${opts.starter.id} slide ${slide.index}`, usd, ledger);
     let still = await generateStill(prompt, hasRef ? refs : undefined, opts.engineId, stillOpts);
     const raw = path.join(dir, `raw-${slide.index}.jpg`);
     fs.writeFileSync(raw, still.buffer);
     const grade = async () => {
       const face = peopleMode === "face" && slide.faceVisible ? faceScore(head, raw) : null;
-      const faceSeen = peopleMode === "face" ? null : await visionYes(raw, "Is a human face visible, including in a mirror reflection? Answer YES or NO only.");
-      const handsOk = peopleMode === "hands" && slide.personVisible ? await visionYes(raw, "Do the visible hands look normal, with about five fingers each and no extra hand? Answer YES or NO only.") : null;
-      const dirty = await visionYes(raw, "Does this photo contain any letters, numbers, captions, or watermarks? Answer YES or NO only.");
-      const outfitOk = peopleMode === "face" && slide.personVisible ? await visionYes(raw, "Is the creator wearing normal everyday clothing? Answer YES or NO only.") : null;
+      const faceSeen = peopleMode === "face" ? null : await visionYes(ledger, raw, "Is a human face visible, including in a mirror reflection? Answer YES or NO only.");
+      const handsOk = peopleMode === "hands" && slide.personVisible ? await visionYes(ledger, raw, "Do the visible hands look normal, with about five fingers each and no extra hand? Answer YES or NO only.") : null;
+      const dirty = await visionYes(ledger, raw, "Does this photo contain any letters, numbers, captions, or watermarks? Answer YES or NO only.");
+      const outfitOk = peopleMode === "face" && slide.personVisible ? await visionYes(ledger, raw, "Is the creator wearing normal everyday clothing? Answer YES or NO only.") : null;
       return { face, faceSeen, handsOk, dirty, outfitOk };
     };
     let measured = await grade();
@@ -338,7 +347,7 @@ export async function renderCarousel(opts: {
     if (fail) {
       retake = true;
       if (engine.usd > 0) allow(opts.engineId, "image");
-      charge(`${opts.starter.id} retake ${slide.index}`, engine.usd || 0);
+      charge(`${opts.starter.id} retake ${slide.index}`, engine.usd || 0, ledger);
       usd += engine.usd || 0;
       still = await generateStill(prompt, hasRef ? refs : undefined, opts.engineId, stillOpts);
       fs.writeFileSync(raw, still.buffer);
@@ -434,11 +443,10 @@ type HookRow = {
 };
 
 export async function bakePlate(engineId: string) {
-  activeLedger = "patch";
   const engine = carouselSettings().engines.find((row) => row.id === engineId);
   if (!engine) throw new Error("Model tidak ada di ugc-v3.models.json.");
   const characterId = "120ad4e4-cbcd-42b6-84ad-7de087b2b0d1";
-  const brand = ensureBrands()[0];
+  const brand = demoBrands()[0];
   const head = path.join(dataRoot(), "media", "characters", `${characterId}-headshot.png`);
   const dir = path.join(dataRoot(), "media", "ugc-v3", "carousel", "patch-plates");
   fs.mkdirSync(dir, { recursive: true });
@@ -453,13 +461,13 @@ export async function bakePlate(engineId: string) {
   ].join(" ");
   if ((engine.usd || 0) > 0) allow(engineId, "image");
   else assertSpendAllowed({ model: engineId, units: 1 });
-  charge(`patch plate ${engineId}`, engine.usd || 0);
+  charge(`patch plate ${engineId}`, engine.usd || 0, "patch");
   const still = await generateStill(prompt, { face: head, body: outfit, scene: productPath }, engineId, { aspect: "9:16", kind: "on-model" });
   const raw = path.join(dir, `${engineId}.jpg`);
   fs.writeFileSync(raw, still.buffer);
   const faceSim = faceScore(head, raw);
-  const outfitOk = await visionYes(raw, "Is the person wearing a plain white short-sleeve t-shirt and light blue jeans? Answer YES or NO only.");
-  const labelOk = await visionYes(raw, "Is the product a white squat tub with a blue lid, and is the label free of readable words? Answer YES or NO only.");
+  const outfitOk = await visionYes("patch", raw, "Is the person wearing a plain white short-sleeve t-shirt and light blue jeans? Answer YES or NO only.");
+  const labelOk = await visionYes("patch", raw, "Is the product a white squat tub with a blue lid, and is the label free of readable words? Answer YES or NO only.");
   return { engineId, faceSim, outfitOk, labelOk, usd: (engine.usd || 0) + 0.02, file: raw };
 }
 

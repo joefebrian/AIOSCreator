@@ -4,6 +4,7 @@ import path from "node:path";
 import { dataRoot } from "../paths";
 import { spendStatus } from "../spend-cap";
 import { carouselSpent, ensureBrands, listStarters, renderCarousel } from "./carousel/run";
+import { plateSettings } from "./catalog";
 import { checkClip, cutLocal, runRecreate } from "./recreate-run";
 import { localAsset, studioData } from "./studio-data";
 import {
@@ -26,7 +27,7 @@ function file(id: string) {
 
 function save(batch: Batch) {
   const dest = file(batch.id);
-  const tmp = dest + ".tmp";
+  const tmp = dest + "." + randomUUID() + ".tmp";
   fs.writeFileSync(tmp, JSON.stringify(batch, null, 2));
   fs.renameSync(tmp, dest);
 }
@@ -72,6 +73,8 @@ export function validatePack(raw: RequestPack, data: Omit<StudioData, "batches">
   const { mode, people, scene, hook } = raw;
   if (!["local", "concept", "recreate", "carousel"].includes(mode) || !["face", "none", "hands"].includes(people) ||
       !SCENES.some((item) => item.id === scene) || !HOOKS.some((item) => item.id === hook)) throw new Error("Pilihan produksi tidak valid.");
+  const keepActor = raw.keepActor === true;
+  if (keepActor && (mode !== "recreate" || people !== "face")) throw new Error("Pemeran asli hanya untuk Recreate.");
   const useClip = mode === "local" || mode === "recreate";
   const sample = useClip ? data.samples.find((item) => item.id === raw.clipId) : undefined;
   if (useClip && !sample) throw new Error("Pilih video referensi.");
@@ -96,8 +99,8 @@ export function validatePack(raw: RequestPack, data: Omit<StudioData, "batches">
     if (markets.has(target.id)) throw new Error("Negara duplikat.");
     markets.add(target.id);
     if (!target.locales.some((item) => item === row.locale)) throw new Error("Bahasa tidak sesuai negara.");
-    const characterId = original || people !== "face" ? "" : row.characterId;
-    if (!original && people === "face" && !data.characters.some((person) =>
+    const characterId = keepActor || original || people !== "face" ? "" : row.characterId;
+    if (!keepActor && !original && people === "face" && !data.characters.some((person) =>
       person.id === characterId && person.thumb && person.markets.includes(target.id))) {
       throw new Error(`${target.label} · Pilih kreator dengan foto dan izin negara ini.`);
     }
@@ -108,7 +111,7 @@ export function validatePack(raw: RequestPack, data: Omit<StudioData, "batches">
     return { market: target.id, locale: row.locale, characterId, lines };
   });
   const recipe: Recipe = {
-    mode, productId: product.id, people: original ? "none" : people, engine: engine.id, scene, hook,
+    mode, keepActor, productId: product.id, people: original ? "none" : people, engine: engine.id, scene, hook,
     clipId: sample?.id || "", seconds: useClip ? raw.seconds : 0, start: useClip ? raw.start : 0,
     starterId: mode === "carousel" ? preset!.id : "", captions: mode === "local" || raw.captions !== false,
   };
@@ -120,7 +123,13 @@ export function validatePack(raw: RequestPack, data: Omit<StudioData, "batches">
 
 type Plan = ReturnType<typeof validatePack>;
 export async function queueBatch(id: string, input: RequestPack, approvedUsd: number) {
-  const previous = getBatch(id);
+  const requestHash = createHash("sha256").update(JSON.stringify({ input, approvedUsd })).digest("hex");
+  const prior = () => {
+    const batch = getBatch(id);
+    if (batch && batch.requestHash !== requestHash) throw new Error("ID ini sudah dipakai untuk naskah lain.");
+    return batch;
+  };
+  const previous = prior();
   if (previous) return { batch: previous };
   const data = studioData();
   const plan = validatePack(input, data);
@@ -132,12 +141,12 @@ export async function queueBatch(id: string, input: RequestPack, approvedUsd: nu
     await checkClip(clip, recipe);
   }
   const batch: Batch = {
-    id, createdAt: new Date().toISOString(), name: product.name, recipe, quote,
+    id, requestHash, createdAt: new Date().toISOString(), name: product.name, recipe, quote,
     results: variants.map((variant) => ({ ...variant, id: randomUUID(), status: "queued", step: "Antre", spent: 0 })),
   };
   // One worker per workstation. Claim before scheduling any paid work.
   const lock = path.join(folder(), "active");
-  const existing = getBatch(id);
+  const existing = prior();
   if (existing) return { batch: existing };
   if (fs.existsSync(lock) && Date.now() - fs.statSync(lock).mtimeMs > STALE_MS) fs.unlinkSync(lock);
   try { fs.writeFileSync(lock, id, { flag: "wx" }); }
@@ -147,13 +156,18 @@ export async function queueBatch(id: string, input: RequestPack, approvedUsd: nu
   };
   try { save(batch); } catch (error) { release(); throw error; }
   const run = async () => {
+    const ownsLock = () => fs.existsSync(lock) && fs.readFileSync(lock, "utf8") === id;
     const timer = setInterval(() => {
-      const now = new Date();
-      if (fs.existsSync(lock)) fs.utimesSync(lock, now, now);
-      if (fs.existsSync(file(id))) fs.utimesSync(file(id), now, now);
+      try {
+        if (!ownsLock()) return;
+        const now = new Date();
+        fs.utimesSync(lock, now, now);
+        fs.utimesSync(file(id), now, now);
+      } catch { /* Lost volumes are handled when the worker next saves. */ }
     }, 30_000);
     try {
       for (const row of batch.results) {
+        if (!ownsLock()) return;
         if (fs.existsSync(file(id) + ".stop")) {
           row.status = "cancelled"; row.step = "Dibatalkan"; save(batch); continue;
         }
@@ -163,7 +177,10 @@ export async function queueBatch(id: string, input: RequestPack, approvedUsd: nu
           const latest = studioData();
           const fresh = validatePack({ ...recipe, variants: [row] }, latest);
           const head = latest.characters.find((item) => item.id === row.characterId)?.thumb || "";
+          const cast = data.characters.find((item) => item.id === row.characterId);
           if (fresh.product.image !== product.image || fresh.sample?.videoUrl !== sample?.videoUrl ||
+              fresh.product.listings[row.market].url !== product.listings[row.market].url ||
+              JSON.stringify(fresh.product.photos) !== JSON.stringify(product.photos) || head !== (cast?.thumb || "") ||
               fresh.quote > quote / variants.length + 0.0001) throw new Error("Aset atau biaya berubah. Tinjau ulang.");
           await produce(batch, row, fresh, clip, localAsset(head));
         } catch (err) {
@@ -230,8 +247,10 @@ async function produce(batch: Batch, row: Result, plan: Plan, clip: string, head
         reason: batch.name, recipe, variant: row, progress, photos: product.photos.map(localAsset).filter(Boolean),
         postFooter: listing.state === "ready" ? listing.url : "",
       });
-      review = result.rows.some((slide) => slide.faceSeen === true || slide.handsOk === false || slide.ocrEmpty === false ||
-        slide.outfitOk === false || (typeof slide.faceSim === "number" && slide.faceSim < 0.548));
+      review = result.rows.some((slide) => (recipe.engine !== "photos" && slide.ocrEmpty == null) ||
+        (recipe.people === "face" && starter.dna.slides.find((item) => item.index === slide.slide)?.faceVisible && slide.faceSim == null) ||
+        slide.faceSeen === true || slide.handsOk === false || slide.ocrEmpty === false ||
+        slide.outfitOk === false || (typeof slide.faceSim === "number" && slide.faceSim < plateSettings().faceSimThreshold));
       fs.writeFileSync(path.join(dir, "batch.json"), JSON.stringify(lineage, null, 2));
       row.file = base + "carousel.zip";
     } finally {

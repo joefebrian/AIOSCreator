@@ -1,7 +1,7 @@
 import fs from "node:fs";
 import path from "node:path";
 import { dataRoot } from "../../paths";
-import { ensureBrands, listStarters, renderCarousel, topHooks } from "./run";
+import { demoBrands, listStarters, renderCarousel, topHooks } from "./run";
 
 function trace(row: unknown) {
   const line = JSON.stringify(row);
@@ -13,7 +13,7 @@ function trace(row: unknown) {
 const reason = "Person slides need the measured 0.891 face score. Outfit lock stays on.";
 
 async function main() {
-  const brands = ensureBrands();
+  const brands = demoBrands();
   const medicube = brands[0];
   const tumbler = brands[1];
   const starters = listStarters();

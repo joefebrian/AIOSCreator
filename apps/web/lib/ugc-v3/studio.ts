@@ -86,7 +86,7 @@ export type Preset = { id: string; name: string; aspect: "9:16" | "4:5"; roles: 
 export type Engine = { id: string; name: string; usd: number; available: boolean; reason?: string };
 export type Variant = { market: TargetMarket; locale: TargetLocale; characterId: string; lines: string[] };
 export type Recipe = {
-  mode: Mode; productId: string; clipId: string; people: PeopleMode; scene: string; hook: Hook;
+  mode: Mode; keepActor?: boolean; productId: string; clipId: string; people: PeopleMode; scene: string; hook: Hook;
   engine: string; starterId: string; start: number; seconds: number; captions: boolean;
 };
 export type RequestPack = Recipe & { variants: Variant[] };
@@ -96,7 +96,7 @@ export type Result = Variant & {
   qc?: { wer: number; face: number | null }; providerJobId?: string;
 };
 export type Batch = {
-  id: string; createdAt: string; recipe: Recipe; name: string; quote: number; results: Result[];
+  id: string; requestHash?: string; createdAt: string; recipe: Recipe; name: string; quote: number; results: Result[];
 };
 export type StudioData = {
   products: ProductOption[]; characters: Cast[]; samples: Sample[]; presets: Preset[]; engines: Engine[];

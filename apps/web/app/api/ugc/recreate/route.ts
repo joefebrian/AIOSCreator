@@ -37,6 +37,7 @@ export async function POST(req: Request) {
       return NextResponse.json({ ok: true });
     }
     if (!body.pack || body.confirmed !== true || typeof body.id !== "string") throw new Error("Periksa naskah, izin aset dan biaya di UGC Factory.");
+    if (body.pack.keepActor && body.actorConsent !== true) throw new Error("Konfirmasi izin pemeran untuk semua negara tujuan.");
     const { batch, run } = await queueBatch(body.id, body.pack, body.approvedUsd);
     if (run) after(run);
     return NextResponse.json({ batch }, { status: run ? 202 : 200 });

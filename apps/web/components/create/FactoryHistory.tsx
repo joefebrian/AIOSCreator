@@ -62,6 +62,7 @@ export function FactoryHistory({ data, restore, onBack, onEdit }: {
           <span className="fc-muted">{new Date(batch.createdAt).toLocaleString("id-ID")} · {batch.recipe.engine} · {finished}/{batch.results.length} · $${total.toFixed(3)}</span></summary>
         <div className="fc-between fc-block-actions">
           <button className="fc-link" onClick={() => restore(batch, batch.results)}><Copy size={14} />Duplikat pengaturan</button>
+          {!isActive(batch) && finished > 0 && <a download href={"/api/ugc/recreate/download?id=" + batch.id}><Download size={14} />Unduh ZIP · {finished} negara</a>}
           {!isActive(batch) && incomplete.length > 0 && <button className="fc-link" onClick={() => restore(batch, incomplete)}>Tinjau ulang {incomplete.length} versi</button>}
           {batch.results.some((row) => row.status === "queued") && <button className="fc-secondary" disabled={stopping === batch.id} onClick={() => void stop(batch.id)}>
             {stopping === batch.id ? "Menunggu proses aktif selesai" : "Batalkan sisa antrean"}</button>}

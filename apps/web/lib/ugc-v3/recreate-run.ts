@@ -71,7 +71,7 @@ export function videoDirection(recipe: Recipe, row: Result, name: string) {
   const token = (kind: "image" | "video" | "audio", n: number) => slot.refTokens[kind].replace("{n}", String(n));
   const country = marketById(row.market).label;
   const scene = SCENES.find((item) => item.id === recipe.scene)!.prompt;
-  const face = recipe.people === "face";
+  const face = !recipe.keepActor && recipe.people === "face";
   const hook = {
     reveal: "Open on a tight detail, then pull back to reveal the product.",
     detail: "Start with the camera moving closer to one visible detail.",
@@ -80,10 +80,11 @@ export function videoDirection(recipe: Recipe, row: Result, name: string) {
   return [
     "Vertical handheld phone video, everyday natural lighting. No added text, captions or logos.",
     recipe.mode === "recreate"
-      ? `Use ${token("video", 1)} only for the first ${recipe.seconds} seconds of timing, opening action, framing, camera path and cuts. Recreate that visual hook beat for beat. Replace the original product and people. Do not copy any on-screen copy or voices.`
+      ? `Use ${token("video", 1)} only for the first ${recipe.seconds} seconds of timing, opening action, framing, camera path and cuts. Recreate that visual hook beat for beat. Replace the original product${recipe.keepActor ? "" : " and people"}. Do not copy any on-screen copy or voices.`
       : hook,
     `The only product is ${token("image", face ? 2 : 1)} (${name}). Preserve its exact dimensions, material, colour, shape and markings. Show one clear detail then settle on the full product.`,
-    face ? `Use the adult creator in ${token("image", 1)}. Preserve their identity, hair and clothing. Selfie, natural direct gaze. Lip sync exactly to ${token("audio", 1)}.`
+    recipe.keepActor ? `Retain the same consenting adult performer in ${token("video", 1)}, their identity, movement, expression and wardrobe. Lip sync to ${token("audio", 1)}.`
+      : face ? `Use the adult creator in ${token("image", 1)}. Preserve their identity, hair and clothing. Selfie, natural direct gaze. Lip sync exactly to ${token("audio", 1)}.`
       : `Rear camera, only adult hands and the product, no face or reflections. Use ${token("audio", 1)} as off-screen narration.`,
     `${scene}. Set in ${country}. Speak in ${COPY[row.locale].language}. No extra narration, music or claims.`,
   ].join(" ");
@@ -135,15 +136,16 @@ export async function runRecreate(input: {
     onTask: ({ providerJobId }) => { row.providerJobId = providerJobId; progress("Menunggu Wan"); },
   });
   fs.writeFileSync(take, bytes);
-  if (head && !mediaHasAudio(take)) throw new Error("Video tidak memiliki suara untuk lip sync.");
+  const lipSync = Boolean(head || recipe.keepActor);
+  if (lipSync && !mediaHasAudio(take)) throw new Error("Video tidak memiliki suara untuk lip sync.");
   // Hands-only exports use the master VO. Its timings, not any improvised provider dialogue, drive captions.
   progress("Periksa suara dan wajah", 0.02);
-  const heard = await whisperWords(head ? take : voice, duration, COPY[row.locale].hint, row.id);
+  const heard = await whisperWords(lipSync ? take : voice, duration, COPY[row.locale].hint, row.id);
   const wer = wordErrorRate(script, heard.map((word) => word.w).join(" "));
   const face = head ? await compareFace(dir, head, take) : null;
   row.qc = { wer, face };
   progress("Pasang teks");
-  assembleCut({ takes: [{ file: take, lipSync: Boolean(head) }], voiceWav: voice, words: heard, dir });
-  const pass = heard.length > 0 && wer <= 0.15 && (!head || (face !== null && face >= plateSettings().faceSimThreshold));
+  assembleCut({ takes: [{ file: take, lipSync }], voiceWav: voice, words: heard, dir });
+  const pass = !recipe.keepActor && heard.length > 0 && wer <= 0.15 && (!head || (face !== null && face >= plateSettings().faceSimThreshold));
   return { prompt, pass, duration, referenceSeconds, voice: speech.voice, tts: speech.model, model: slot.providerModel };
 }

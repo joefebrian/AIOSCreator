@@ -35,8 +35,12 @@ export function FactoryControls({ recipe, data, selected, change, selectMarkets,
   const shown = data.products.filter((item) => item.id === product?.id ||
     [item.title, item.name, item.provider].join(" ").toLowerCase().includes(query.toLowerCase()));
   function chooseMode(next: Mode) {
-    change({ mode: next, scene: recipe.scene === "match" && next !== "recreate" ? "home" : recipe.scene,
-      seconds: Math.min(recipe.seconds, next === "local" ? 30 : 12) });
+    const video = next === "concept" || next === "recreate";
+    change({ mode: next, keepActor: next === "recreate" && !!recipe.keepActor,
+      engine: video && !data.videoEngines.some((item) => item.id === recipe.engine) ? data.videoEngines.find((item) => item.available)?.id || "" : recipe.engine,
+      people: video && recipe.people === "none" ? "hands" : recipe.people,
+      scene: recipe.scene === "match" && next !== "recreate" ? "home" : recipe.scene,
+      seconds: Math.min(recipe.seconds || 4, next === "local" ? 30 : 12) });
   }
 
   async function upload(file?: File) {
@@ -132,7 +136,10 @@ export function FactoryControls({ recipe, data, selected, change, selectMarkets,
     {!local && !photos && <div className="fc-block">
       <h2><UserRound size={17} />Pemeran & latar</h2>
       {!drama && <div className="fc-switch">{([["face", "Kreator", UserRound], ["hands", "Tangan", Hand], ["none", "Produk", Package]] as const).map(([id, label, Icon]) =>
-        (carousel || id !== "none") && <button key={id} aria-pressed={recipe.people === id} onClick={() => change({ people: id })}><Icon size={15} />{label}</button>)}</div>}
+        (carousel || id !== "none") && <button key={id} aria-pressed={!recipe.keepActor && recipe.people === id} onClick={() => change({ people: id })}><Icon size={15} />{label}</button>)}
+        {mode === "recreate" && <button aria-pressed={!!recipe.keepActor} onClick={() => change({ people: "face", keepActor: true })}>Pemeran asli</button>}
+      </div>}
+      {recipe.keepActor && <p className="fc-muted">Gunakan video pemeran dewasa yang berizin. Suara diganti dan kemiripan perlu dicek manual.</p>}
       <select aria-label="Latar" value={recipe.scene} onChange={(e) => change({ scene: e.target.value })}>
         {SCENES.filter((item) => mode === "recreate" || item.id !== "match").map((item) => <option key={item.id} value={item.id}>{item.label}</option>)}
       </select>
