@@ -557,7 +557,10 @@ export function addDestinationVersion(input: {
   const listing = db.listings.find((row) => row.id === input.listingId);
   if (!listing || !listing.market) throw new Error("Confirm the listing market before saving a destination.");
   const account = input.accounts.find((row) => row.id === input.accountId);
-  if (!account || !accountFits(account, listing.market, listing.marketplace)) {
+  // Pasted links for shops with no program adapter have no managed account.
+  const manual = input.accountId === "manual" && input.destinationType === "URL_LINK" &&
+    (listing.marketplace === "tiktok-shop" || (listing.marketplace === "amazon" && ["AU", "SG"].includes(listing.market)));
+  if (!manual && (!account || !accountFits(account, listing.market, listing.marketplace))) {
     throw new Error("That account is not configured for this listing's market.");
   }
   const destinationType = input.destinationType === "NATIVE_PRODUCT_TAG" ? "NATIVE_PRODUCT_TAG" : "URL_LINK";
@@ -575,7 +578,7 @@ export function addDestinationVersion(input: {
     id: randomUUID(),
     listingId: listing.id,
     market: listing.market,
-    accountId: account.id,
+    accountId: manual ? null : account!.id,
     destinationType,
     trackedUrl,
     nativeProductRef,
@@ -586,6 +589,27 @@ export function addDestinationVersion(input: {
   db.destinations.push(destination);
   writeFile(db);
   return { destination, db };
+}
+
+/** A human review binds this exact URL version to an already reviewed listing. */
+export function reviewDestination(listingId: string, destinationId: string) {
+  const db = readSharedCatalog();
+  const listing = db.listings.find((item) => item.id === listingId);
+  const dest = db.destinations.filter((item) => item.listingId === listingId).sort((a, b) => b.version - a.version)[0];
+  if (!listing || listing.marketProvisional || listing.availability === "UNAVAILABLE" || listingMatchStatus(listing) !== "confirmed") {
+    throw new Error("Confirm the exact SKU on this listing first.");
+  }
+  if (!dest?.trackedUrl || dest.id !== destinationId || dest.reviewState !== "UNVERIFIED" || dest.market !== listing.market) {
+    throw new Error("Reload and check the latest affiliate link.");
+  }
+  assertHttpUrl(dest.trackedUrl);
+  for (const url of [listing.sourceUrl, dest.trackedUrl]) {
+    const hint = productMarketId({ sourceUrl: url });
+    if (hint && hint !== listing.market) throw new Error("The shop country does not match this market.");
+  }
+  dest.reviewState = "REVIEWED";
+  writeFile(db);
+  return dest;
 }
 
 export function setMarketPreference(skuId: string, market: string, listingId: string) {

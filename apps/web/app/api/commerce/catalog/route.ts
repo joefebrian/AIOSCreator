@@ -6,6 +6,7 @@ import { getShopeeMarkets } from "@/lib/affiliate-programs";
 import { shopeeTrackedSuggestions } from "@/lib/shopee-affiliate-link";
 import {
   accountsFromPrograms,
+  reviewDestination,
   addCatalogFact,
   addCatalogListing,
   addDestinationVersion,
@@ -27,6 +28,9 @@ import {
 function listingHostMarket(value: string) {
   let host = "";
   try { host = new URL(value.trim()).hostname.replace(/^www\./, "").replace(/^s\./, "").toLowerCase(); } catch { return ""; }
+  if (host === "shopee.ph") return "PH";
+  if (host === "amazon.com.au") return "AU";
+  if (host === "amazon.sg") return "SG";
   if (host.endsWith("shopee.com.my") || host.endsWith(".com.my")) return "MY";
   if (host.endsWith("shopee.sg") || host.endsWith("shopee.com.sg")) return "SG";
   if (host.endsWith("shopee.co.th")) return "TH";
@@ -38,6 +42,7 @@ function listingHostMarket(value: string) {
 function marketplaceFromUrl(value: string) {
   let host = "";
   try { host = new URL(value.trim()).hostname.replace(/^www\./, "").toLowerCase(); } catch { return "other"; }
+  if (host === "tiktok.com" || host.endsWith(".tiktok.com")) return "tiktok-shop";
   if (host.includes("shopee.")) return "shopee";
   if (host.includes("amazon.") || host === "amzn.to" || host === "a.co") return "amazon";
   return "other";
@@ -123,6 +128,9 @@ export async function POST(req: Request) {
     if (op === "review-listing") {
       const result = reviewCatalogListing(String(body.listingId || ""), String(body.review || "") as "REVIEWED" | "REJECTED", String(body.evidence || ""));
       return NextResponse.json({ listing: result.listing });
+    }
+    if (op === "review-destination") {
+      return NextResponse.json({ destination: reviewDestination(String(body.listingId || ""), String(body.destinationId || "")) });
     }
     if (op === "add-destination") {
       const result = addDestinationVersion({

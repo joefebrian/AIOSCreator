@@ -19,6 +19,7 @@
     "openai": "^7.8.0",
     "react": "19.2.8",
     "react-dom": "19.2.8",
+    "sharp": "0.35.4",
     "tailwind-merge": "^3.6.0"
   },
   "devDependencies": {

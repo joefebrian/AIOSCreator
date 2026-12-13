@@ -238,6 +238,7 @@ export async function dashscopeWan3Video(opts: {
   referenceAudioPaths?: string[];
   referenceAudioUrls?: string[];
   videoUrl?: string;
+  referenceSeconds?: number;
   durationSec?: number;
   sound?: boolean;
   /** When false, DashScope does not rewrite the prompt. Use that when the look is already specified. */
@@ -278,7 +279,10 @@ export async function dashscopeWan3Video(opts: {
   if (resolution !== "480P" && resolution !== "720P" && resolution !== "1080P") {
     throw new Error("Wan resolution must be 480P, 720P, or 1080P.");
   }
-  assertSpendAllowed({ model: opts.engineId === "wan-3-0-std" ? "wan-3-0-std" : "wan-3-0", durationSec: duration });
+  const inputSeconds = opts.videoUrl ? Math.ceil(opts.referenceSeconds || 0) : 0;
+  if (inputSeconds < 0 || inputSeconds > 15 || duration + inputSeconds > 30) throw new Error("Wan video duration is out of range.");
+  const billedSeconds = duration + inputSeconds;
+  assertSpendAllowed({ model: opts.engineId === "wan-3-0-std" ? "wan-3-0-std" : "wan-3-0", durationSec: billedSeconds });
   const engineId = opts.engineId === "wan-3-0-std" ? "wan-3-0-std" : "wan-3-0";
   let slug = opts.providerModel?.trim() || (engineId === "wan-3-0-std" ? "wan3.0-video" : "wan3.0-video-prime");
   const allowFallback = !opts.providerModel?.trim();
@@ -296,6 +300,7 @@ export async function dashscopeWan3Video(opts: {
       baseURL: apiRoot,
       kind: "motion",
       durationSec: duration,
+      units: billedSeconds,
       resolution,
       jobId: opts.jobId,
       status: extra?.status,
@@ -323,7 +328,7 @@ export async function dashscopeWan3Video(opts: {
         includeNegativePrompt: opts.includeNegativePrompt,
       })),
       signal: AbortSignal.timeout(60_000),
-    });
+    }, 1); // An ambiguous POST failure may already have created a billable task.
   opts.onProgress?.(engineId === "wan-3-0-std" ? "Wan 3.0 submitted…" : "Wan 3.0 Prime submitted…");
   try {
     const created = await post(slug);

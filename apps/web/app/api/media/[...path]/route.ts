@@ -18,6 +18,9 @@ const TYPES: Record<string, string> = {
   ".mov": "video/quicktime",
   ".wav": "audio/wav",
   ".mp3": "audio/mpeg",
+  ".txt": "text/plain; charset=utf-8",
+  ".srt": "application/x-subrip; charset=utf-8",
+  ".zip": "application/zip",
   ".md": "text/markdown; charset=utf-8",
 };
 

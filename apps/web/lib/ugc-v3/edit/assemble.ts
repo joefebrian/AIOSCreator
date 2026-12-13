@@ -30,12 +30,12 @@ function assTime(sec: number) {
   return `${h}:${String(m).padStart(2, "0")}:${String(s).padStart(2, "0")}.${String(centi).padStart(2, "0")}`;
 }
 
-export function writeCaptions(words: CaptionWord[], dir: string) {
-  const cards = captionCards(words);
+export function writeCaptions(words: CaptionWord[], dir: string, wholeLines = false) {
+  const cards = wholeLines ? words.map(({ w, start, end }) => ({ text: w, start, end })) : captionCards(words);
   const srt = cards.map((card, index) => `${index + 1}\n${clock(card.start)} --> ${clock(card.end)}\n${card.text}\n`).join("\n");
   const srtPath = path.join(dir, "captions.srt");
   fs.writeFileSync(srtPath, srt, "utf8");
-  const events = cards.map((card) => `Dialogue: 0,${assTime(card.start)},${assTime(card.end)},Caption,,0,0,0,,${card.text.replace(/\n/g, " ")}`).join("\n");
+  const events = cards.map((card) => `Dialogue: 0,${assTime(card.start)},${assTime(card.end)},Caption,,0,0,0,,${card.text.replace(/[\\{}\r\n]/g, " ")}`).join("\n");
   const ass = [
     "[Script Info]",
     "ScriptType: v4.00+",
@@ -43,7 +43,7 @@ export function writeCaptions(words: CaptionWord[], dir: string) {
     "PlayResY: 1920",
     "[V4+ Styles]",
     "Format: Name, Fontname, Fontsize, PrimaryColour, SecondaryColour, OutlineColour, BackColour, Bold, Italic, Underline, StrikeOut, ScaleX, ScaleY, Spacing, Angle, BorderStyle, Outline, Shadow, Alignment, MarginL, MarginR, MarginV, Encoding",
-    "Style: Caption,Arial,68,&H00FFFFFF,&H000000FF,&H00000000,&H00000000,1,0,0,0,100,100,0,0,1,5,0,2,80,80,672,1",
+    "Style: Caption,Arial," + (wholeLines ? 54 : 68) + ",&H00FFFFFF,&H000000FF,&H00000000,&H00000000,1,0,0,0,100,100,0,0,1,5,0,2,80,80,672,1",
     "[Events]",
     "Format: Layer, Start, End, Style, Name, MarginL, MarginR, MarginV, Effect, Text",
     events,

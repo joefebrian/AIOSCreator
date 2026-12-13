@@ -4,15 +4,17 @@ Prints one JSON object. Models live next to the bake-off media, not in git.
 """
 import json
 import sys
+import os
 from pathlib import Path
 
 import cv2
 
-MODELS = Path(r"C:\Users\USER\Grok\apps\AIOSCreator\data\media\ugc-v3\models")
+MEDIA = Path(os.environ.get("CREATOROS_DATA_DIR") or (Path(__file__).resolve().parents[4] / "data")) / "media"
+MODELS = MEDIA / "ugc-v3" / "models"
 YUNET = MODELS / "face_detection_yunet_2023mar.onnx"
 SFACE = MODELS / "face_recognition_sface_2021dec.onnx"
-CHARS = Path(r"C:\Users\USER\Grok\apps\AIOSCreator\data\media\characters")
-BAKE = Path(r"C:\Users\USER\Grok\apps\AIOSCreator\data\media\ugc-v3\bakeoff")
+CHARS = MEDIA / "characters"
+BAKE = MEDIA / "ugc-v3" / "bakeoff"
 ADH = "120ad4e4-cbcd-42b6-84ad-7de087b2b0d1"
 FLOOR = 0.363
 

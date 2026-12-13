@@ -185,6 +185,10 @@ function existingForAnotherProduct(db: Db, key: string, productId: string) {
   if (other) throw new Error("This reference is already saved on another product. It was not copied into a new SKU.");
 }
 
+export function storedReferenceVideos() {
+  return readDb().references.filter((row) => row.mediaUrl && row.status !== "failed" && row.status !== "unavailable");
+}
+
 export function listUgcReferences(productId: string) {
   return readDb()
     .references.filter((row) => row.productId === productId)
