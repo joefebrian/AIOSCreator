@@ -1,562 +1,374 @@
 "use client";
 
-import { useEffect, useMemo, useState } from "react";
-import { Btn, EmptyState, Pill, inputClass } from "@/components/ui";
-import { claimWarning } from "@/lib/ugc-v3/carousel/claims";
-import { presentSlide, type PeopleMode } from "@/lib/ugc-v3/carousel/people";
+import Link from "next/link";
+import { useEffect, useRef, useState } from "react";
+import { ArrowRight, Captions, Check, ChevronLeft, ChevronRight, Clapperboard, Download, Film, Globe2, History, Image as Photo, Play, RotateCcw, Video } from "lucide-react";
+import { isTargetMarket, type TargetLocale, type TargetMarket } from "@/lib/markets";
+import {
+  COPY, draftLines, INITIAL, isActive, marketById, priceEach, SCENES,
+  type Batch, type Listing, type ProductOption, type Recipe, type RequestPack, type StudioData, type Variant,
+} from "@/lib/ugc-v3/studio";
+import { FactoryControls } from "./FactoryControls";
+import { FactoryHistory, type PreviousVideo } from "./FactoryHistory";
+import "./factory.css";
 
-type Engine = { id: string; label?: string; usd: number; faceSim: number | null; note: string; recommendWhen: string; mode?: "cloud" | "local"; price?: string; license?: string; research?: boolean; enabled?: boolean; disabledReason?: string };
-type OverlayBox = { text: string; x: number; y: number; w: number; size: number; style: string; align: "left" | "center" | "right"; emoji: string };
-const DRAFT_KEY = "ugc-carousel-draft";
+type Props = { tab: string; productId: string; characterId: string; market?: string; locale?: string; sampleId?: string; faceless: boolean };
+type Data = StudioData & { jobs: PreviousVideo[] };
+type Draft = {
+  recipe: Recipe; selected: TargetMarket[]; locales: Partial<Record<TargetMarket, TargetLocale>>;
+  cast: Partial<Record<TargetMarket, string>>; edits: Record<string, Record<number, string>>;
+};
 
-function readDraft(): { engineId?: string; peopleMode?: PeopleMode } {
-  if (typeof window === "undefined") return {};
-  try { return JSON.parse(localStorage.getItem(DRAFT_KEY) || "{}") as { engineId?: string; peopleMode?: PeopleMode }; } catch { return {}; }
+const STATES: Record<Listing["state"], string> = {
+  ready: "Link siap", review: "Cek SKU", missing: "Belum ada listing", unlinked: "Belum ada link", saved: "Cek link",
+};
+const tabs = [
+  { id: "video", label: "Video", icon: Video },
+  { id: "carousel", label: "Carousel", icon: Photo },
+  { id: "drama", label: "Short Drama", icon: Clapperboard },
+];
+
+function keyFor(tab: string) { return "aios.factory.v1." + tab; }
+
+function initialDraft(props: Props, data: Data): Draft {
+  let saved: Draft | undefined;
+  try { saved = JSON.parse(localStorage.getItem(keyFor(props.tab)) || "null") || undefined; } catch { /* storage unavailable */ }
+  const tab = props.tab;
+  const mode = tab === "carousel" ? "carousel" : tab === "drama" ? "drama" : "recreate";
+  const recipe = { ...INITIAL, mode, starterId: data.presets[0]?.id || "", ...saved?.recipe } as Recipe;
+  const product = data.products.find((item) => item.id === (props.productId || recipe.productId));
+  recipe.productId = product?.id || "";
+  if (props.sampleId) recipe.clipId = "ref-" + props.sampleId;
+  if (!data.samples.some((item) => item.id === recipe.clipId)) recipe.clipId = "";
+  if (props.faceless) recipe.people = "hands";
+  if (props.characterId) recipe.people = "face";
+  if (tab === "carousel" && !recipe.engine) recipe.engine = "photos";
+  if (tab === "video" && !recipe.engine) recipe.engine = data.videoEngines.find((item) => item.available)?.id || "";
+  const selected = Array.isArray(saved?.selected) ? saved.selected.filter(isTargetMarket) : [];
+  const target = isTargetMarket(props.market) ? props.market : undefined;
+  const locales = { ...saved?.locales };
+  if (target) locales[target] = marketById(target).locales.find((locale) => locale === props.locale);
+  const cast = { ...saved?.cast };
+  if (props.characterId) cast[target || selected[0] || "ID"] = props.characterId;
+  return { recipe, selected: target ? [target] : selected.length ? selected : ["ID"], locales, cast, edits: saved?.edits || {} };
 }
 
-function writeDraft(patch: { engineId?: string; peopleMode?: PeopleMode }) {
-  const next = { ...readDraft(), ...patch };
-  localStorage.setItem(DRAFT_KEY, JSON.stringify(next));
-}
-type Brand = { id: string; productId: string; name: string; category: string; audience: string; tone: string; market: string; register: string; claims: { id: string; text: string }[] };
-type SlidePat = { index: number; role: string; imageType: string; faceVisible: boolean; personVisible: boolean; productVisible?: boolean; text: string };
-type Starter = { id: string; name: string; why: string; aspect: "9:16" | "4:5"; slides: SlidePat[] };
-type Hook = { id: string; mechanism: string; score: number; reason: string; adapted: string; faceVisible: boolean };
-type CarouselSlide = { slide: number; role?: string; text?: string; alt?: string[]; model?: string; usd?: number };
-type CarouselJob = { id: string; starterId: string; brandId: string; engineId?: string; reason?: string; slides: CarouselSlide[] };
-type Product = { id: string; title: string; image: string };
-type Person = { id: string; name: string };
-type Take = { durationSec: number; pass: boolean };
-type VideoJob = { id: string; skillId: string; spent: number; finalUrl?: string; takes?: Take[] };
-
-const ADHISTI = "120ad4e4-cbcd-42b6-84ad-7de087b2b0d1";
-const focus = "focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#652DFF]";
-const VIDEO_STEPS = ["Sample", "Swap", "Script", "Plates", "Render", "Video"];
-const CAROUSEL_STEPS = ["Sample", "DNA", "Brand & Produk", "Copy", "Gambar", "Export"];
-
-function pad(n: number) {
-  return String(n).padStart(2, "0");
+function editKey(recipe: Recipe, locale: string) {
+  return JSON.stringify([recipe.productId, locale, recipe.mode === "carousel" ? recipe.starterId : recipe.mode === "drama" ? "drama" : "video"]);
 }
 
-export function UgcHome({ tab }: { tab: string }) {
-  const carousel = tab === "carousel";
-  const steps = carousel ? CAROUSEL_STEPS : VIDEO_STEPS;
-  const [mode, setMode] = useState<"recreate" | "concept">(carousel ? "concept" : "recreate");
-  const [step, setStep] = useState(carousel ? 0 : 5);
-  const [loading, setLoading] = useState(true);
-  const [spent, setSpent] = useState(0);
-  const [starters, setStarters] = useState<Starter[]>([]);
-  const [brands, setBrands] = useState<Brand[]>([]);
-  const [engines, setEngines] = useState<Engine[]>([]);
-  const [hooks, setHooks] = useState<Record<string, Hook[]>>({});
-  const [jobs, setJobs] = useState<CarouselJob[]>([]);
-  const [videos, setVideos] = useState<VideoJob[]>([]);
-  const [products, setProducts] = useState<Product[]>([]);
-  const [people, setPeople] = useState<Person[]>([]);
-  const [starterId, setStarterId] = useState("");
-  const [brandId, setBrandId] = useState("");
-  const [jobId, setJobId] = useState("");
-  const [characterId, setCharacterId] = useState(ADHISTI);
-  const [engineId, setEngineId] = useState("");
-  const [peopleMode, setPeopleMode] = useState<PeopleMode>("face");
-  const [editOpen, setEditOpen] = useState(false);
-  const [box, setBox] = useState<OverlayBox | null>(null);
-  const [undo, setUndo] = useState<OverlayBox[]>([]);
-  const [undoAt, setUndoAt] = useState(-1);
-  const [editWarn, setEditWarn] = useState("");
-  const [editCost, setEditCost] = useState<number | null>(null);
-  const [slideAt, setSlideAt] = useState(0);
-  const [textOn, setTextOn] = useState(true);
-  const [locked, setLocked] = useState(false);
-  const [showHooks, setShowHooks] = useState(false);
-  const [busy, setBusy] = useState(false);
+export function UgcHome(props: Props) {
+  const [data, setData] = useState<Data | null>(null);
   const [error, setError] = useState("");
-
   useEffect(() => {
-    setStep(carousel ? 0 : 5);
-  }, [carousel]);
-
-  useEffect(() => {
-    let live = true;
-    Promise.all([
-      fetch("/api/ugc/carousel").then((res) => res.json()),
-      fetch("/api/ugc/recreate").then((res) => res.json()),
-    ]).then(([car, rec]) => {
-      if (!live) return;
-      setStarters(car.starters || []);
-      setBrands(car.brands || []);
-      setEngines(car.engines || []);
-      setHooks(car.hooks || {});
-      setJobs(car.jobs || []);
-      setSpent(Number(car.spent) || 0);
-      setVideos(rec.jobs || []);
-      setProducts(rec.products || []);
-      setPeople(rec.characters || []);
-      const saved = readDraft();
-      const enginesNow = (car.engines || []) as Engine[];
-      if (saved.engineId && enginesNow.some((row) => row.id === saved.engineId && row.enabled !== false)) setEngineId(saved.engineId);
-      if (saved.peopleMode) setPeopleMode(saved.peopleMode);
-      const firstJob = (car.jobs || [])[0];
-      if (firstJob) {
-        setJobId(firstJob.id);
-        setStarterId(firstJob.starterId);
-        setBrandId(firstJob.brandId);
-      } else {
-        if ((car.brands || [])[0]) setBrandId(car.brands[0].id);
-        const starter = (car.starters || []).find((row: Starter) => row.id === "daily_routine") || (car.starters || [])[0];
-        if (starter) setStarterId(starter.id);
-      }
-    }).catch(() => setError("Halaman belum bisa memuat data.")).finally(() => { if (live) setLoading(false); });
-    return () => { live = false; };
+    const abort = new AbortController();
+    fetch("/api/ugc/recreate", { signal: abort.signal }).then(async (res) => {
+      const body = await res.json();
+      if (!res.ok) throw new Error(body.error);
+      setData(body);
+    }).catch((e) => { if (!abort.signal.aborted) setError(e.message || "Gagal memuat katalog."); });
+    return () => abort.abort();
   }, []);
+  return data ? <Workspace {...props} initial={data} /> : <div className="fc-root">
+    <h1>UGC Factory</h1>
+    {error ? <p role="alert">{error} <button onClick={() => window.location.reload()}>Coba lagi</button></p> :
+      <div className="fc-grid animate-pulse mt-5"><div className="fc-panel h-96" /><div className="fc-panel h-96" /></div>}
+  </div>;
+}
 
-  const starter = starters.find((row) => row.id === starterId) || null;
-  const brand = brands.find((row) => row.id === brandId) || null;
-  const product = products.find((row) => row.id === brand?.productId);
-  const person = people.find((row) => row.id === characterId) || people[0];
-  const preview = jobs.find((row) => row.id === jobId) || jobs.find((row) => row.starterId === starterId && row.brandId === brandId) || null;
-  const frames: CarouselSlide[] = preview?.slides?.length ? preview.slides : (starter?.slides || []).map((row) => ({ slide: row.index, role: row.role, text: row.text }));
-  const frame = frames[slideAt] || frames[0];
-  const aspect = starter?.aspect || "9:16";
-  const personSlides = (starter?.slides || []).some((row) => row.personVisible);
-  const estimate = ((starter?.slides.length || 0) * (engines.find((row) => row.id === engineId)?.usd || 0));
-  const hookRows = brand ? hooks[brand.id] || [] : [];
-  const session = carousel ? spent : 0;
+function Workspace(props: Props & { initial: Data }) {
+  const [data, setData] = useState(props.initial);
+  const [draft, setDraft] = useState(() => initialDraft(props, props.initial));
+  const { recipe, selected, locales, cast, edits } = draft;
+  const [current, setCurrent] = useState<TargetMarket>(selected[0]);
+  const [history, setHistory] = useState(props.tab === "history");
+  const [error, setError] = useState("");
+  const [busy, setBusy] = useState(false);
+  const [slide, setSlide] = useState(0);
+  const [showText, setShowText] = useState(true);
+  const [review, setReview] = useState(false);
+  const [consent, setConsent] = useState(false);
+  const pending = useRef({ id: "", body: "" });
+  const active = data.batches.some(isActive);
+  const product = data.products.find((item) => item.id === recipe.productId);
+  const clip = data.samples.find((item) => item.id === recipe.clipId);
+  const preset = data.presets.find((item) => item.id === recipe.starterId);
+  const carousel = recipe.mode === "carousel";
+  const drama = recipe.mode === "drama";
+  const local = recipe.mode === "local";
+  const cloudVideo = !local && !carousel && !drama;
+  const needsClip = local || recipe.mode === "recreate";
+  const needFace = !drama && !local && recipe.engine !== "photos" && recipe.people === "face";
+  const engine = (carousel ? data.engines : data.videoEngines).find((item) => item.id === recipe.engine);
+  const variants = selected.map((market): Variant => {
+    const target = marketById(market);
+    const locale = target.locales.find((id) => id === locales[market]) || target.locales[0];
+    const lines = product ? draftLines(recipe, product, locale, preset) : [];
+    return { market, locale, characterId: needFace || drama ? cast[market] || "" : "",
+      lines: lines.map((line, i) => edits[editKey(recipe, locale)]?.[i] ?? line) };
+  });
+  const pack: RequestPack = { ...recipe, variants };
+  const variant = variants.find((item) => item.market === current) || variants[0];
+  const country = marketById(variant.market);
+  const profile = COPY[variant.locale];
+  const link = product?.listings[variant.market];
+  const character = data.characters.find((item) => item.id === variant.characterId);
+  const price = Number((selected.length * priceEach(recipe, engine?.usd || 0, preset?.roles.length || 0)).toFixed(4));
+  const missingCast = variants.filter((item) => !data.characters.some((person) => person.id === item.characterId && person.thumb && person.markets.includes(item.market)));
+  const canPay = data.budget == null || price <= data.budget + 0.0001;
+  const issue = !product ? "Pilih produk untuk mulai."
+    : needsClip && !clip ? "Pilih atau upload video referensi."
+    : local && clip?.productId && clip.productId !== product.id ? "Pilih video untuk SKU yang sama."
+    : needsClip && (recipe.start < 0 || !Number.isInteger(recipe.start) || !Number.isInteger(recipe.seconds) || recipe.seconds < 3 || recipe.seconds > (local ? 30 : 12) ||
+        (clip?.seconds && recipe.start + recipe.seconds > Math.floor(clip.seconds))) ? "Periksa durasi dan awal cuplikan."
+    : recipe.mode === "recreate" && clip?.skillId === "unbox" ? "Pilih referensi lain. Unboxing perlu foto kemasan tertutup."
+    : !local && !drama && !product.image ? "Simpan foto produk di katalog dulu."
+    : !local && !drama && !engine?.available ? "Pilih model yang tersedia."
+    : needFace && missingCast.length ? "Pilih kreator untuk " + missingCast.map((row) => row.market).join(", ") + "."
+    : variants.some((row) => row.lines.some((line) => !line.trim() || line.length > (carousel || local ? 90 : 140))) ? "Periksa panjang teks di tiap negara."
+    : cloudVideo && variants.some((row) => row.lines.join(" ").length > 260 || row.lines.join(" ").trim().split(/\s+/).length > 42) ? "Ringkas naskah tiap negara ke 42 kata dan 260 karakter."
+    : !canPay || (carousel && price > data.carouselBudget + 0.0001) ? "Lewat batas biaya. Kurangi jumlah negara atau cek Usage."
+    : active && !drama ? "Ada batch yang masih berjalan." : "";
 
-  const videoCards = useMemo(() => videos.filter((row) => row.finalUrl), [videos]);
+  useEffect(() => {
+    try { localStorage.setItem(keyFor(props.tab), JSON.stringify(draft)); } catch { /* editing still works */ }
+  }, [draft, props.tab]);
 
-  function chooseEngine(id: string) {
-    setEngineId(id);
-    writeDraft({ engineId: id });
+  useEffect(() => {
+    if (!active) return;
+    let cancelled = false;
+    let timer: ReturnType<typeof setTimeout>;
+    const poll = async () => {
+      try {
+        const response = await fetch("/api/ugc/recreate?history=1");
+        const result = await response.json();
+        if (!response.ok) throw new Error(result.error);
+        if (cancelled) return;
+        if (!result.batches.some(isActive)) {
+          const update = await fetch("/api/ugc/recreate");
+          if (update.ok && !cancelled) { setData(await update.json()); return; }
+        }
+        if (!cancelled) setData((prev) => ({ ...prev, batches: result.batches }));
+      } catch {
+        if (!cancelled) setError("Status belum termuat. Mencoba lagi…");
+      }
+      if (!cancelled) timer = setTimeout(poll, 3000);
+    };
+    timer = setTimeout(poll, 1500);
+    return () => { cancelled = true; clearTimeout(timer); };
+  }, [active]);
+
+  function change(patch: Partial<Recipe>) {
+    setError(""); setSlide(0);
+    setDraft((prev) => ({ ...prev, recipe: { ...prev.recipe, ...patch } }));
   }
-
-  function choosePeople(mode: PeopleMode) {
-    setPeopleMode(mode);
-    writeDraft({ peopleMode: mode });
+  function setLine(i: number, text?: string) {
+    const key = editKey(recipe, variant.locale);
+    const values = { ...edits[key] };
+    if (text === undefined) delete values[i]; else values[i] = text;
+    setDraft({ ...draft, edits: { ...edits, [key]: values } });
   }
-
-  function openEdit() {
-    const text = frame?.text || "";
-    const next: OverlayBox = { text, x: 0.08, y: 0.72, w: 0.8, size: 0.044, style: "white_box_black_text", align: "center", emoji: "" };
-    setBox(next);
-    setUndo([next]);
-    setUndoAt(0);
-    setEditWarn(claimWarning(text, brand?.claims ? [] : []));
-    setEditOpen(true);
-    if (step < 4) setStep(4);
-  }
-
-  function pushBox(next: OverlayBox) {
-    const stack = undo.slice(0, undoAt + 1);
-    stack.push(next);
-    setUndo(stack);
-    setUndoAt(stack.length - 1);
-    setBox(next);
-    setEditWarn(claimWarning(next.text));
-  }
-
-  function pickSlide(next: number) {
-    if (!frames.length) return;
-    setSlideAt((next + frames.length) % frames.length);
-  }
-
-  async function generate() {
-    if (!engineId || !starter || !brand) return;
-    const ok = window.confirm(`Generate ${starter.slides.length} slide, sekitar $${estimate.toFixed(2)}?`);
-    if (!ok) return;
-    setBusy(true);
-    setError("");
-    const res = await fetch("/api/ugc/carousel", {
-      method: "POST",
-      headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({ starterId: starter.id, brandId: brand.id, characterId, engineId, peopleMode }),
-    });
-    const json = await res.json();
-    setBusy(false);
-    if (!res.ok) {
-      setError(json.error || "Generate gagal.");
-      return;
+  function restore(batch: Batch, rows: Variant[]) {
+    const next: Draft = { recipe: batch.recipe, cast: {}, selected: rows.map((row) => row.market), locales: {}, edits: {} };
+    for (const row of rows) {
+      next.cast[row.market] = row.characterId;
+      next.locales[row.market] = row.locale;
+      next.edits[editKey(batch.recipe, row.locale)] = { ...row.lines };
     }
-    setJobId(json.id);
-    setSpent(Number(json.spent) || spent);
-    setStep(5);
+    const tab = batch.recipe.mode === "carousel" ? "carousel" : "video";
+    if (props.tab !== tab) {
+      localStorage.setItem(keyFor(tab), JSON.stringify(next));
+      window.location.assign("/create/ugc?tab=" + tab);
+    } else {
+      setDraft(next); setCurrent(next.selected[0]); setSlide(0); setError(""); setHistory(false);
+    }
   }
 
-  function paintInspector(radioName: string) {
-    return (
-    <div className="space-y-4 text-[13px] text-[#111827]">
-      <div>
-        <p className="text-[12px] text-[#6B7280]">Brand</p>
-        <p className="font-semibold">{brand?.name || "—"}</p>
-        <p className="text-[12px] text-[#6B7280]">{brand ? `${brand.tone} · ${brand.register}` : ""}</p>
-      </div>
-      <div className="flex items-center gap-3">
-        {product?.image ? <img src={product.image} alt="" className="h-12 w-12 rounded-lg object-cover" /> : <div className="h-12 w-12 rounded-lg bg-[#F3F4F8]" />}
-        <div>
-          <p className="text-[12px] text-[#6B7280]">Product</p>
-          <p className="font-semibold">{brand?.name || "—"}</p>
-        </div>
-      </div>
-      <div className="flex items-center gap-3">
-        <img src={`/api/media/characters/${characterId}-headshot.png`} alt="" className="h-10 w-10 rounded-full object-cover" />
-        <div>
-          <p className="text-[12px] text-[#6B7280]">Creator</p>
-          <p className="font-semibold">{person?.name || "Adhisti"}</p>
-        </div>
-      </div>
-      {carousel ? (
-        <fieldset>
-          <legend className="text-[12px] text-[#6B7280]">Orang di slide</legend>
-          <div className="mt-2 space-y-1">
-            {([["face", "Dengan wajah"], ["hands", "Tangan saja"], ["none", "Tanpa orang"]] as const).map(([id, label]) => (
-              <label key={id} className="flex items-center gap-2">
-                <input type="radio" name={`${radioName}-people`} className={focus} checked={peopleMode === id} onChange={() => choosePeople(id)} />
-                <span>{label}</span>
-              </label>
-            ))}
-          </div>
-        </fieldset>
-      ) : null}
-      <label className="block text-[12px] text-[#6B7280]">Market / bahasa
-        <input className={inputClass} readOnly value={brand ? `${brand.market} · Indonesia · ${brand.register}` : "ID"} />
-      </label>
-      {carousel ? (
-        <fieldset>
-          <legend className="text-[12px] text-[#6B7280]">Model gambar</legend>
-          <div className="mt-2 space-y-2">
-            {engines.map((engine) => {
-              const want = personSlides ? "person" : "product";
-              const recommend = engine.enabled !== false && (engine.recommendWhen === want || engine.recommendWhen === "both");
-              const blocked = engine.enabled === false || engine.id.startsWith("seedream");
-              const price = engine.mode === "local" ? "lokal · GPU · sekitar 1–2 menit" : `$${Number(engine.usd || 0).toFixed(3)} / gambar`;
-              return (
-                <label key={engine.id} className={`block cursor-pointer rounded-lg border p-2 ${engineId === engine.id ? "border-[#652DFF]" : "border-[#E6E8EE]"} ${blocked ? "cursor-not-allowed opacity-60" : ""}`}>
-                  <span className="flex items-center gap-2">
-                    <input data-testid={`model-${engine.id}`} type="radio" name={radioName} className={focus} disabled={blocked} checked={engineId === engine.id} onChange={() => chooseEngine(engine.id)} />
-                    <span className="whitespace-nowrap font-semibold">{engine.label || engine.id}</span>
-                    {recommend ? <Pill tone="on">Rekomendasi</Pill> : null}
-                    {engine.research ? <Pill tone="warn">Lisensi riset · cek sebelum iklan</Pill> : null}
-                  </span>
-                  <span className="mt-1 block text-[12px] text-[#6B7280]">{blocked ? (engine.disabledReason || "BytePlus menolak: butuh plan advanced atau premium.") : `${price} · ${engine.faceSim == null ? "wajah belum diukur" : `wajah ${engine.faceSim}`} · ${engine.note}`}</span>
-                </label>
-              );
-            })}
-          </div>
-        </fieldset>
-      ) : (
-        <p className="text-[12px] text-[#6B7280]">Video parkir. Biaya video sesi ini $0.00.</p>
-      )}
-      <p>
-        <button type="button" className={`rounded-md bg-[#FEF3C7] px-2 py-0.5 text-[12px] font-semibold text-[#92400E] ${focus}`} title="Listing dan foto toko belum dikonfirmasi sebagai SKU yang sama." onClick={() => setStep(2)}>SKU belum dikunci</button>
-      </p>
-    </div>
-    );
+  async function submit() {
+    if (!consent || busy || issue) return;
+    setBusy(true); setError("");
+    const body = JSON.stringify(pack);
+    try {
+      if (pending.current.body !== body) {
+        const hex = Array.from(crypto.getRandomValues(new Uint8Array(16)), (n) => n.toString(16).padStart(2, "0")).join("");
+        pending.current = { body, id: hex.replace(/(.{8})(.{4})(.{4})(.{4})(.{12})/, "$1-$2-$3-$4-$5") };
+      }
+      const res = await fetch("/api/ugc/recreate", { method: "POST", headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ id: pending.current.id, pack, approvedUsd: price, confirmed: true }) });
+      const json = await res.json();
+      if (!res.ok) throw new Error(json.error || "Batch gagal.");
+      pending.current = { body: "", id: "" };
+      setData((prev) => ({ ...prev, batches: [json.batch, ...prev.batches.filter((item) => item.id !== json.batch.id)] }));
+      setHistory(true);
+      document.querySelector("main")?.scrollTo(0, 0);
+    } catch (err) { setError(err instanceof Error ? err.message : "Gagal mengirim batch."); }
+    finally { setReview(false); setBusy(false); document.querySelector("main")?.scrollTo(0, 0); }
   }
 
-  return (
-    <div className="min-w-0 px-4 py-4 md:px-6">
-      <header className="mb-4 flex flex-wrap items-center justify-between gap-3">
-        <h1 className="text-[24px] font-semibold leading-none text-[#111827]">UGC Factory</h1>
-        <div className="flex flex-wrap items-center gap-2">
-          <div className="flex gap-1 rounded-lg bg-[#F3F4F8] p-1 text-[13px]">
-            <a href="/create/ugc" className={`rounded-md px-3 py-1 ${focus} ${carousel ? "text-[#374151]" : "bg-white font-semibold text-[#111827]"}`}>Video</a>
-            <a href="/create/ugc?tab=carousel" className={`rounded-md px-3 py-1 ${focus} ${carousel ? "bg-white font-semibold text-[#111827]" : "text-[#374151]"}`}>Carousel</a>
-          </div>
-          <div className="flex gap-1 rounded-lg bg-[#F3F4F8] p-1 text-[13px]">
-            <button type="button" className={`rounded-md px-3 py-1 ${focus} ${mode === "recreate" ? "bg-white font-semibold" : "text-[#374151]"}`} onClick={() => setMode("recreate")}>Recreate</button>
-            <button type="button" className={`rounded-md px-3 py-1 ${focus} ${mode === "concept" ? "bg-white font-semibold" : "text-[#374151]"}`} onClick={() => setMode("concept")}>Concept</button>
-          </div>
-          <span className="rounded-full bg-[#F3F4F8] px-3 py-1 text-[13px] text-[#111827]">Biaya sesi ${session.toFixed(2)}</span>
-        </div>
-      </header>
-      {loading ? (
-        <div className="grid gap-4 lg:grid-cols-[280px_minmax(0,1fr)_320px]">
-          <div className="h-64 animate-pulse rounded-xl bg-[#F3F4F8]" />
-          <div className="h-96 animate-pulse rounded-xl bg-[#F3F4F8]" />
-          <div className="hidden h-64 animate-pulse rounded-xl bg-[#F3F4F8] lg:block" />
-        </div>
-      ) : (
-        <>
-          <div className="mb-3 flex gap-2 overflow-x-auto lg:hidden">
-            {steps.map((label, index) => (
-              <button key={label} type="button" className={`shrink-0 rounded-lg px-3 py-2 text-[13px] ${focus} ${step === index ? "bg-[#652DFF] text-white" : "bg-[#F3F4F8] text-[#111827]"}`} onClick={() => setStep(index)}>{label}</button>
-            ))}
-          </div>
-          <div className="grid items-start gap-4 lg:grid-cols-[280px_minmax(0,1fr)_320px]">
-            <nav className="hidden lg:block" aria-label="Langkah">
-              <ol className="space-y-1">
-                {steps.map((label, index) => (
-                  <li key={label}>
-                    <button type="button" className={`flex w-full items-center gap-3 rounded-lg px-3 py-2 text-left text-[14px] ${focus} ${step === index ? "bg-[#F3EEFF] font-semibold text-[#652DFF]" : "text-[#111827]"}`} onClick={() => setStep(index)}>
-                      <span className="w-5 text-[12px]">{index + 1}</span>{label}
-                    </button>
-                  </li>
-                ))}
-              </ol>
-            </nav>
-            <main className="min-w-0 pb-32 lg:pb-0">
-              {carousel ? <CarouselCanvas
-                mode={mode}
-                step={step}
-                starter={starter}
-                starters={starters}
-                brands={brands}
-                brand={brand}
-                jobs={jobs}
-                preview={preview}
-                frames={frames}
-                frame={frame}
-                aspect={aspect}
-                slideAt={slideAt}
-                textOn={textOn}
-                locked={locked}
-                engineId={engineId}
-                estimate={estimate}
-                busy={busy}
-                error={error}
-                showHooks={showHooks}
-                hookRows={hookRows}
-                onStarter={(id) => { setStarterId(id); setSlideAt(0); setLocked(false); const hit = jobs.find((row) => row.starterId === id && row.brandId === brandId); if (hit) setJobId(hit.id); }}
-                onBrand={(id) => { setBrandId(id); const hit = jobs.find((row) => row.starterId === starterId && row.brandId === id); if (hit) setJobId(hit.id); }}
-                onJob={(id) => { setJobId(id); setSlideAt(0); const hit = jobs.find((row) => row.id === id); if (hit) { setStarterId(hit.starterId); setBrandId(hit.brandId); } }}
-                onSlide={pickSlide}
-                onEdit={openEdit}
-                badge={(() => {
-                  const source = starter?.slides.find((row) => row.index === frame?.slide);
-                  if (!source) return "";
-                  const mapped = presentSlide({ imageType: source.imageType, personVisible: source.personVisible, faceVisible: source.faceVisible, productVisible: Boolean(source.productVisible), scene: "" }, peopleMode);
-                  return mapped.mappedFrom ? `diubah: ${mapped.mappedFrom} → ${peopleMode === "hands" ? "tangan" : "tanpa orang"}` : "";
-                })()}
-                onText={() => setTextOn((value) => !value)}
-                onLock={() => setLocked(true)}
-                onHooks={() => setShowHooks(true)}
-                onGenerate={generate}
-              /> : <VideoGallery jobs={videoCards} />}
-              {carousel && editOpen && box ? (
-                <div className="mt-4 rounded-xl border border-[#E6E8EE] bg-white p-4 text-[13px]">
-                  <p className="font-semibold">Edit teks · biaya $0</p>
-                  <textarea className={`${inputClass} mt-2`} rows={3} value={box.text} onChange={(event) => pushBox({ ...box, text: event.target.value })} />
-                  <div className="mt-2 flex flex-wrap gap-2">
-                    {(frame?.alt || []).map((alt) => <button key={alt} type="button" className={`rounded-lg border px-2 py-1 ${focus}`} onClick={() => pushBox({ ...box, text: alt })}>{alt}</button>)}
-                  </div>
-                  <label className="mt-3 block text-[12px] text-[#6B7280]">Posisi vertikal
-                    <input type="range" min={0.16} max={0.74} step={0.01} value={box.y} className="mt-1 w-full" onChange={(event) => {
-                      const y = Number(event.target.value);
-                      const snapped = Math.abs(y - 0.18) < 0.04 ? 0.18 : Math.abs(y - 0.42) < 0.04 ? 0.42 : Math.abs(y - 0.7) < 0.04 ? 0.7 : y;
-                      pushBox({ ...box, y: snapped });
-                    }} />
-                  </label>
-                  <p className="text-[12px] text-[#6B7280]">Safe zone 9:16: atas 14%, bawah 20%, kanan 12%. 4:5: bawah 8%.</p>
-                  <label className="mt-2 block text-[12px] text-[#6B7280]">Ukuran
-                    <input type="range" min={0.032} max={0.07} step={0.002} value={box.size} className="mt-1 w-full" onChange={(event) => pushBox({ ...box, size: Number(event.target.value) })} />
-                  </label>
-                  <div className="mt-2 flex flex-wrap gap-1">
-                    {["white_stroke", "white_box_black_text", "black_box_white_text", "notes_app", "plain_white"].map((style) => (
-                      <button key={style} type="button" className={`rounded-lg border px-2 py-1 ${focus} ${box.style === style ? "border-[#652DFF]" : "border-[#E6E8EE]"}`} onClick={() => pushBox({ ...box, style })}>{style}</button>
-                    ))}
-                  </div>
-                  <div className="mt-2 flex gap-2">
-                    {(["left", "center", "right"] as const).map((align) => (
-                      <button key={align} type="button" className={`rounded-lg border px-2 py-1 ${focus}`} onClick={() => pushBox({ ...box, align })}>{align}</button>
-                    ))}
-                  </div>
-                  <label className="mt-2 block text-[12px] text-[#6B7280]">Emoji
-                    <input className={inputClass} value={box.emoji} onChange={(event) => pushBox({ ...box, emoji: event.target.value })} />
-                  </label>
-                  {editWarn ? <p className="mt-2 rounded-md bg-[#FEF3C7] px-2 py-1 text-[12px] text-[#92400E]">{editWarn} Export tetap bisa, dicatat sebagai manual override.</p> : null}
-                  <div className="mt-3 flex flex-wrap gap-2">
-                    <Btn type="button" variant="ghost" onClick={() => { if (undoAt > 0) { setUndoAt(undoAt - 1); setBox(undo[undoAt - 1]); } }}>Undo</Btn>
-                    <Btn type="button" variant="ghost" onClick={() => { if (undoAt < undo.length - 1) { setUndoAt(undoAt + 1); setBox(undo[undoAt + 1]); } }}>Redo</Btn>
-                    <Btn type="button" onClick={async () => {
-                      if (!preview || !box) return;
-                      const res = await fetch("/api/ugc/carousel/overlay", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ id: preview.id, slide: frame?.slide, text: box.text, style: box.style, y: box.y, x: box.x, size: box.size, align: box.align, emoji: box.emoji, position: box.y < 0.3 ? "top" : box.y > 0.6 ? "bottom" : "center" }) });
-                      const json = await res.json();
-                      setEditCost(Number(json.usd) || 0);
-                      setEditWarn(json.warning || "");
-                    }}>Terapkan · $0</Btn>
-                  </div>
-                  {editCost != null ? <p className="mt-2 text-[12px] text-[#15803D]">Overlay di-render ulang. Biaya ${editCost.toFixed(2)}. Gambar tidak digenerate lagi.</p> : null}
-                  {preview?.slides?.some((row) => row.model === "qwen-image-2.1") ? <p className="mt-2 text-[12px] text-[#92400E]">Ada slide dari Qwen Image 2.1. Lisensinya riset. Cek sebelum dipakai untuk iklan.</p> : null}
+  function openDrama() {
+    if (!product) return;
+    const scene = SCENES.find((item) => item.id === recipe.scene)?.prompt;
+    const script = [`15-second affiliate short set in ${country.label}. Write dialogue in ${profile.language}.`,
+      `Location: ${scene}. Open with a question or visual mystery. Introduce a small everyday conflict, reveal the product, then resolve it. Keep this opening line and CTA.`,
+      ...variant.lines, "Do not invent results, testimonials, or prices.", profile.disclosure].join("\n");
+    sessionStorage.setItem("aios.drama-brief", JSON.stringify({ title: product.name + " · " + variant.market, script, characterId: variant.characterId }));
+    window.location.assign("/create/short-drama?from=factory");
+  }
+
+  function saveBrief() {
+    const url = URL.createObjectURL(new Blob([JSON.stringify(pack, null, 2)], { type: "application/json" }));
+    const el = document.createElement("a");
+    el.href = url; el.download = `ugc-${selected.join("-")}.json`; el.click();
+    setTimeout(() => URL.revokeObjectURL(url), 1000);
+  }
+
+  return <div className="fc-root">
+    <header className="fc-header">
+      <h1>UGC Factory</h1>
+      <nav className="fc-tabs" aria-label="Format">
+        {tabs.map(({ id, label, icon: Icon }) => <Link key={id} aria-current={!history && props.tab === id ? "page" : undefined}
+          href={`/create/ugc?tab=${id}${product ? "&product=" + encodeURIComponent(product.id) : ""}`}
+          onClick={(event) => { if (props.tab === id) { event.preventDefault(); setHistory(false); } }}><Icon size={16} />{label}</Link>)}
+      </nav>
+      <button className="fc-secondary" aria-pressed={history} onClick={() => setHistory(!history)}><History size={16} />{history ? "Kembali" : "Hasil"}{active && <i className="fc-live" />}</button>
+    </header>
+    {error && <p className="fc-alert" role="alert">{error}</p>}
+    {history ? <FactoryHistory data={data} onEdit={(id, lines) => setData((prev) => ({
+      ...prev, batches: prev.batches.map((batch) => ({ ...batch, results: batch.results.map((row) => row.id === id ? { ...row, lines } : row) })),
+    }))} restore={restore} onBack={() => setHistory(false)} /> :
+      <div className="fc-grid">
+        <FactoryControls recipe={recipe} data={data} selected={selected} change={change} setError={setError}
+          uploaded={(item) => {
+            setData((prev) => ({ ...prev, samples: [item, ...prev.samples] }));
+            change({ clipId: item.id, start: 0, seconds: Math.min(local ? 30 : 4, Math.floor(item.seconds)) });
+          }}
+          selectMarkets={(ids) => {
+            setDraft({ ...draft, selected: ids });
+            setCurrent(ids.find((id) => !selected.includes(id)) || (ids.includes(current) ? current : ids[0]));
+          }}
+        />
+        <div className="fc-right">
+          <section className="fc-panel">
+            <div className="fc-block">
+              <div className="fc-between"><h2><Globe2 size={17} />Versi per negara</h2>
+                <button className="fc-link" disabled={!product} onClick={saveBrief}><Download size={14} />Brief</button>
+              </div>
+              <div className="fc-markets">{variants.map((item) => <button type="button" key={item.market}
+                aria-label={"Edit " + item.market} aria-pressed={current === item.market} onClick={() => { setCurrent(item.market); setSlide(0); }}>
+                {item.market}{needFace && missingCast.includes(item) && <i className="fc-warn" />}</button>)}</div>
+              <div className="fc-between"><strong>{country.label}</strong>
+                {country.locales.length > 1 ? <select className="fc-lang" aria-label="Bahasa" value={variant.locale}
+                  onChange={(e) => setDraft({ ...draft, locales: { ...locales, [current]: e.target.value as TargetLocale } })}>
+                  {country.locales.map((locale) => <option key={locale} value={locale}>{COPY[locale].language}</option>)}
+                </select> : <span className="fc-muted">{profile.language}</span>}
+              </div>
+            </div>
+            <div className="fc-preview">
+              <div className="fc-monitor">
+                <div className="fc-screen" style={{ aspectRatio: carousel && preset?.aspect === "4:5" ? "4 / 5" : "9 / 16" }}>
+                  {needsClip && clip ? <ClipPlayer src={clip.videoUrl} start={recipe.start} seconds={recipe.seconds} /> :
+                    product?.image ? <img src={product.photos[slide % product.photos.length]} alt={product.name} /> :
+                    <div className="fc-blank"><Film size={36} strokeWidth={1.35} /><span>{needsClip ? "Pilih video" : "Pilih produk"}</span></div>}
+                  {showText && variant.lines.length > 0 && <div className="fc-subtitle" lang={variant.locale}>{variant.lines[slide]}</div>}
                 </div>
-              ) : null}
-            </main>
-            <aside className="relative z-10 hidden rounded-xl border border-[#E6E8EE] bg-white p-4 lg:block">{paintInspector("model-desktop")}</aside>
-          </div>
-          <details className="fixed inset-x-0 bottom-0 z-20 max-h-[50vh] overflow-y-auto border-t border-[#E6E8EE] bg-white px-4 py-3 lg:hidden">
-            <summary className={`cursor-pointer text-[14px] font-semibold ${focus}`}>Inspector</summary>
-            <div className="pt-3">{paintInspector("model-mobile")}</div>
-          </details>
-        </>
-      )}
-    </div>
-  );
-}
-
-function VideoGallery({ jobs }: { jobs: VideoJob[] }) {
-  if (!jobs.length) {
-    return <EmptyState title="Belum ada video selesai." action={<Btn type="button" onClick={() => window.location.reload()}>Muat ulang</Btn>} />;
-  }
-  return (
-    <div className="flex flex-wrap gap-4">
-      {jobs.map((job) => {
-        const seconds = job.takes?.length ? Math.max(...job.takes.map((take) => take.durationSec || 0)) : 0;
-        const pass = Boolean(job.takes?.length && job.takes.every((take) => take.pass));
-        return (
-          <article key={job.id} className="w-[180px] overflow-hidden rounded-xl border border-[#E6E8EE] bg-white">
-            <video src={job.finalUrl} muted preload="metadata" className="aspect-[9/16] w-full bg-[#111827] object-cover" />
-            <div className="space-y-1 p-3 text-[13px]">
-              <p className="font-semibold text-[#111827]">{job.skillId}</p>
-              <p className="text-[#6B7280]">{seconds ? `${seconds}s` : "—"} · ${job.spent.toFixed(2)}</p>
-              <Pill tone={pass ? "ready" : "warn"}>{pass ? "QC lolos" : "QC gagal"}</Pill>
-              <a className={`mt-1 block text-[13px] font-semibold text-[#652DFF] ${focus}`} href={job.finalUrl} download>Download</a>
-            </div>
-          </article>
-        );
-      })}
-    </div>
-  );
-}
-
-function CarouselCanvas(props: {
-  mode: "recreate" | "concept";
-  step: number;
-  starter: Starter | null;
-  starters: Starter[];
-  brands: Brand[];
-  brand: Brand | null;
-  jobs: CarouselJob[];
-  preview: CarouselJob | null;
-  frames: { slide: number; role?: string; text?: string; alt?: string[] }[];
-  frame?: { slide: number; role?: string; text?: string; alt?: string[] };
-  aspect: "9:16" | "4:5";
-  slideAt: number;
-  textOn: boolean;
-  locked: boolean;
-  engineId: string;
-  estimate: number;
-  busy: boolean;
-  error: string;
-  showHooks: boolean;
-  hookRows: Hook[];
-  onStarter: (id: string) => void;
-  onBrand: (id: string) => void;
-  onJob: (id: string) => void;
-  onSlide: (n: number) => void;
-  onText: () => void;
-  onEdit: () => void;
-  badge?: string;
-  onLock: () => void;
-  onHooks: () => void;
-  onGenerate: () => void;
-}) {
-  const count = props.starter?.slides.length || props.frames.length || 0;
-  const src = props.preview && props.frame
-    ? `/api/media/ugc-v3/carousel/${props.preview.id}/${props.textOn ? `slides/${pad(props.frame.slide)}.png` : `raw-${props.frame.slide}.jpg`}`
-    : "";
-  return (
-    <div className="space-y-4">
-      {!props.starter ? (
-        <EmptyState title="Pilih satu starter." action={<Btn type="button" onClick={() => props.starters[0] && props.onStarter(props.starters[0].id)}>Lihat starter</Btn>} />
-      ) : (
-        <div className="mx-auto w-[250px]">
-          <button type="button" className={`relative block w-full overflow-hidden rounded-xl bg-[#111827] ${focus} ${props.aspect === "4:5" ? "aspect-[4/5]" : "aspect-[9/16]"}`} onClick={props.onEdit}>
-            {src ? <img src={src} alt="" className="h-full w-full object-cover" /> : (
-              <div className="flex h-full flex-col items-center justify-center gap-2 px-4 text-center text-white">
-                <span className="text-[12px] uppercase tracking-wide text-white/70">{props.frame?.role || "slide"}</span>
-                {props.textOn ? <p className="text-[14px] font-semibold">{props.frame?.text}</p> : null}
+                <div className="fc-playbar">
+                  <button aria-label="Sebelumnya" disabled={slide === 0} onClick={() => setSlide(slide - 1)}><ChevronLeft size={17} /></button>
+                  <span>{variant.lines.length ? slide + 1 : 0} / {variant.lines.length}</span>
+                  <button aria-label="Berikutnya" disabled={slide >= variant.lines.length - 1} onClick={() => setSlide(slide + 1)}><ChevronRight size={17} /></button>
+                  <button aria-label="Teks pratinjau" aria-pressed={showText} onClick={() => setShowText(!showText)}><Captions size={18} /></button>
+                </div>
+                <small>{needsClip && clip ? `Referensi · ${recipe.start}–${recipe.start + recipe.seconds} dtk` : "Pratinjau teks"}</small>
               </div>
-            )}
-            {props.badge ? <span className="absolute left-2 top-2 rounded bg-[#FEF3C7] px-1.5 py-0.5 text-[10px] font-semibold text-[#92400E]">{props.badge}</span> : null}
-          </button>
-          <div className="mt-2 flex items-center justify-center gap-2">
-            <button type="button" aria-label="Slide sebelumnya" className={`rounded-full bg-white px-2 py-1 text-[14px] ${focus}`} onClick={() => props.onSlide(props.slideAt - 1)}>‹</button>
-            {props.frames.map((row, index) => (
-              <button key={row.slide} type="button" aria-label={`Slide ${row.slide}`} className={`h-2 w-2 rounded-full ${focus} ${index === props.slideAt ? "bg-[#652DFF]" : "bg-[#D1D5DB]"}`} onClick={() => props.onSlide(index)} />
-            ))}
-            <button type="button" aria-label="Slide berikutnya" className={`rounded-full bg-white px-2 py-1 text-[14px] ${focus}`} onClick={() => props.onSlide(props.slideAt + 1)}>›</button>
-          </div>
-          <button type="button" className={`mx-auto mt-2 block text-[13px] text-[#652DFF] ${focus}`} onClick={props.onText}>{props.textOn ? "Sembunyikan teks" : "Tampilkan teks"}</button>
-        </div>
-      )}
-      {props.step === 0 ? (
-        <div className="grid gap-2">
-          {(props.mode === "concept" ? props.starters : props.jobs).length ? null : <EmptyState title="Belum ada sampel." action={<Btn type="button" onClick={() => props.starters[0] && props.onStarter(props.starters[0].id)}>Lihat starter</Btn>} />}
-          {props.mode === "concept" ? props.starters.map((row) => (
-            <button key={row.id} type="button" className={`rounded-xl border p-3 text-left ${focus} ${props.starter?.id === row.id ? "border-[#652DFF]" : "border-[#E6E8EE]"}`} onClick={() => props.onStarter(row.id)}>
-              <span className="block text-[14px] font-semibold">{row.name}</span>
-              <span className="mt-1 block text-[13px] text-[#6B7280]">{row.why}</span>
-              <span className="mt-2 flex gap-1">{row.slides.slice(0, 4).map((slide) => <span key={slide.index} className="rounded-md bg-[#F3F4F8] px-2 py-1 text-[12px]">{slide.imageType}</span>)}</span>
-            </button>
-          )) : props.jobs.map((row) => (
-            <button key={row.id} type="button" className={`rounded-xl border p-3 text-left text-[14px] ${focus} ${props.preview?.id === row.id ? "border-[#652DFF]" : "border-[#E6E8EE]"}`} onClick={() => props.onJob(row.id)}>
-              <span className="font-semibold">{row.id}</span>
-              <span className="mt-1 block text-[13px] text-[#6B7280]">{row.reason}</span>
-            </button>
-          ))}
-        </div>
-      ) : null}
-      {props.step === 1 && props.starter ? (
-        <div className="space-y-2">
-          {props.starter.slides.map((slide) => (
-            <div key={slide.index} className="flex items-start gap-3 rounded-xl border border-[#E6E8EE] p-3">
-              <div className={`flex w-16 shrink-0 items-center justify-center rounded-lg bg-[#F3F4F8] text-[11px] text-[#6B7280] ${props.aspect === "4:5" ? "aspect-[4/5]" : "aspect-[9/16]"}`}>{slide.imageType}</div>
-              <div className="min-w-0">
-                <p className="text-[12px] text-[#6B7280]">{slide.role}</p>
-                <p className="text-[14px]">{slide.text}</p>
+              <div className="fc-lines">
+                {(needFace || drama) && <>
+                  <label>Kreator untuk {current}
+                    <select aria-label={"Kreator " + current} value={variant.characterId} onChange={(e) => setDraft({ ...draft, cast: { ...cast, [current]: e.target.value } })}>
+                      <option value="">{drama ? "Pilih nanti" : "Pilih kreator"}</option>
+                      {data.characters.map((item) => <option key={item.id} value={item.id} disabled={!item.markets.includes(current) || !item.thumb}>{item.name}{!item.thumb ? " · Tanpa foto" : !item.markets.includes(current) ? " · Cek izin" : ""}</option>)}
+                    </select>
+                  </label>
+                  <div className="fc-between">
+                    {character?.thumb && <img src={character.thumb} alt={character.name} className="fc-avatar" />}
+                    <Link href="/create/characters">Kelola kreator</Link>
+                    {character && selected.length > 1 && <button className="fc-link" onClick={() => {
+                      const all = { ...cast };
+                      for (const id of selected) if (character.markets.includes(id)) all[id] = character.id;
+                      setDraft({ ...draft, cast: all });
+                    }}>Pakai di negara berizin</button>}
+                  </div>
+                </>}
+                {!product && <p className="fc-muted">Setelah produk dipilih, edit pembuka, isi dan ajakan untuk tiap negara di sini.</p>}
+                {variant.lines.map((line, i) => {
+                  const label = carousel ? `Slide ${i + 1} · ${preset?.roles[i] || ""}` : ["Hook", drama ? "Konflik & produk" : "Produk", "CTA"][i];
+                  return <div key={i}>
+                    <div className="fc-between">
+                      <button className="fc-label" aria-pressed={i === slide} onClick={() => setSlide(i)}>{label}</button>
+                      {edits[editKey(recipe, variant.locale)]?.[i] != null && <button className="fc-link" aria-label={"Reset " + label} onClick={() => setLine(i)}><RotateCcw size={13} /></button>}
+                    </div>
+                    <textarea rows={2} value={line} aria-label={label} lang={variant.locale} maxLength={carousel || local ? 90 : 140} onFocus={() => setSlide(i)} onChange={(e) => setLine(i, e.target.value)} />
+                  </div>;
+                })}
+                {cloudVideo && product && <p className="fc-muted">{variant.lines.join(" ").trim().split(/\s+/).length} / 42 kata · Suara maks. 15 dtk</p>}
               </div>
             </div>
-          ))}
-          <Btn type="button" variant={props.locked ? "ghost" : "primary"} onClick={props.onLock}>{props.locked ? "DNA terkunci" : "Kunci DNA"}</Btn>
-        </div>
-      ) : null}
-      {props.step === 2 ? (
-        <div className="space-y-2">
-          {props.brands.map((row) => (
-            <button key={row.id} type="button" className={`block w-full rounded-xl border p-3 text-left ${focus} ${props.brand?.id === row.id ? "border-[#652DFF]" : "border-[#E6E8EE]"}`} onClick={() => props.onBrand(row.id)}>
-              <span className="text-[14px] font-semibold">{row.name}</span>
-              <span className="mt-1 block text-[13px] text-[#6B7280]">{row.audience}</span>
-              <span className="mt-1 block text-[12px] text-[#6B7280]">{row.claims.map((claim) => claim.text).join(" · ")}</span>
-            </button>
-          ))}
-        </div>
-      ) : null}
-      {props.step === 3 ? (
-        <div className="space-y-3">
-          {props.frames.map((slide) => (
-            <div key={slide.slide} className="rounded-xl border border-[#E6E8EE] p-3 text-[14px]">
-              <p>{slide.text}</p>
-              {slide.alt?.length ? <p className="mt-1 text-[13px] text-[#6B7280]">{slide.alt.join(" · ")}</p> : <p className="mt-1 text-[13px] text-[#6B7280]">Dua alternatif ikut saat generate.</p>}
+            {product && link && <ShopNote product={product} link={link} variant={variant} />}
+            <div className="fc-block fc-submit">
+              {!drama && <div className="fc-between"><span>{selected.length} negara · {carousel ? (preset?.roles.length || 0) * selected.length + " slide" : selected.length + " video"}</span>
+                <strong>{price > 0 ? "Estimasi maks. " : "Lokal "}{"$" + price.toFixed(2)}</strong></div>}
+              {price > 0 && <p className="fc-muted">{carousel ? "Termasuk pemeriksaan dan cadangan satu percobaan ulang per slide." : "Termasuk durasi referensi, satu render, suara dan pemeriksaan. Tidak ada render ulang otomatis."}</p>}
+              {issue && <p className="fc-muted" role="status">{issue}</p>}
+              <button className="fc-primary" disabled={!!issue || busy} onClick={() => {
+                setError(""); if (drama) openDrama(); else { setConsent(false); setReview(true); }
+              }}>{drama ? "Buka Short Drama · " + current : "Tinjau " + selected.length + " versi"}<ArrowRight size={16} /></button>
+              {drama && <Link href="/create/short-drama">Lihat proyek drama</Link>}
             </div>
-          ))}
-          <Btn type="button" variant="ghost" onClick={props.onHooks}>Cari hook buat brand ini</Btn>
-          {props.showHooks ? (
-            <ul className="space-y-2">
-              {props.hookRows.map((hook, index) => (
-                <li key={hook.id} className="rounded-xl border border-[#E6E8EE] p-3 text-[13px]">
-                  <p className="font-semibold">#{index + 1} · {hook.mechanism} · {hook.score}</p>
-                  <p className="mt-1">{hook.adapted}</p>
-                  <p className="mt-1 text-[#6B7280]">{hook.reason}</p>
-                </li>
-              ))}
-            </ul>
-          ) : null}
+          </section>
+          <div className="fc-between fc-muted"><Link href="/create/ugc/legacy">Wizard lanjutan</Link><Link href="/system/usage">Usage{data.budget != null ? " · Sisa $" + data.budget.toFixed(2) : ""}</Link></div>
         </div>
-      ) : null}
-      {props.step === 4 ? (
-        <div className="space-y-2">
-          <Btn type="button" disabled={!props.engineId || props.busy || !count} title={props.engineId ? "" : "Pilih model gambar dulu"} onClick={props.onGenerate}>
-            {props.busy ? "Menggambar…" : props.engineId ? `Generate ${count} slide · ~$${props.estimate.toFixed(2)}` : "Pilih model gambar dulu"}
-          </Btn>
-          {!props.engineId ? <p className="text-[13px] text-[#6B7280]">Radio model tetap bisa diklik. Yang mati cuma tombol ini, sampai ada model.</p> : null}
-          {props.error ? <p className="text-[13px] text-[#92400E]">{props.error}</p> : null}
-        </div>
-      ) : null}
-      {props.step === 5 && props.preview ? (
-        <p className="text-[14px]">
-          <a className={`font-semibold text-[#652DFF] ${focus}`} href={`/api/media/ugc-v3/carousel/${props.preview.id}/carousel.zip`}>Download zip</a>
-          <a className={`ml-4 font-semibold text-[#652DFF] ${focus}`} href={`/api/media/ugc-v3/carousel/${props.preview.id}/post.txt`}>post.txt</a>
-        </p>
-      ) : null}
+      </div>}
+    {review && <ReviewDialog onClose={() => !busy && setReview(false)}>
+      <h2>Tinjau {variants.length} versi · {product?.name}</h2>
+      {variants.map((item) => <div key={item.market} className="fc-summary">
+        <strong>{item.market} · {COPY[item.locale].language}{item.characterId && " · " + data.characters.find((person) => person.id === item.characterId)?.name}</strong>
+        <p lang={item.locale}>{item.lines.join(" ")}</p>
+        <span className="fc-muted">{product?.listings[item.market].state === "ready" ? "Link terkonfirmasi disertakan" : "Draft tanpa link"}</span>
+      </div>)}
+      {cloudVideo && <p className="fc-alert">Foto dan naskah diproses di layanan cloud. {recipe.mode === "recreate" && "Cuplikan tanpa audio diunggah ke hosting publik sementara (Uguu atau Litterbox) agar Wan bisa membacanya. "}Audio untuk pengecekan diproses oleh Whisper.</p>}
+      {carousel && price > 0 && <p className="fc-muted">Foto referensi dikirim ke {engine?.name}. Pemeriksaan visual memakai Qwen jika tersedia.</p>}
+      <label className="fc-check"><input type="checkbox" checked={consent} onChange={(e) => setConsent(e.target.checked)} />Saya punya izin untuk materi ini dan sudah memeriksa naskah{price > 0 ? ", biaya dan proses cloud" : ""}.</label>
+      <div className="fc-between"><button className="fc-secondary" disabled={busy} onClick={() => setReview(false)}>Kembali</button>
+        <button className="fc-primary" disabled={!consent || busy} onClick={() => void submit()}><Play size={15} />{busy ? "Memulai…" : "Proses · $" + price.toFixed(2)}</button></div>
+    </ReviewDialog>}
+  </div>;
+}
+
+function ShopNote({ product, link, variant }: { product: ProductOption; link: Listing; variant: Variant }) {
+  return <div className="fc-block fc-shop">
+    <div className="fc-between">
+      <strong>{link.state === "ready" && <Check size={14} />}{STATES[link.state]}{link.platform ? " · " + link.platform : ""}</strong>
+      <Link href={`/commerce/products?product=${encodeURIComponent(product.id)}&tab=markets`}>Kelola link</Link>
     </div>
-  );
+    <p className="fc-muted">{link.state !== "ready" && "Draft tanpa link. "}{COPY[variant.locale].disclosure}</p>
+    {!!product.facts.length && <details><summary>Fakta produk dari katalog</summary>
+      <ul>{product.facts.map((line, i) => <li key={i}>{line}</li>)}</ul>
+    </details>}
+  </div>;
+}
+
+function ClipPlayer({ src, start, seconds }: { src: string; start: number; seconds: number }) {
+  const ref = useRef<HTMLVideoElement>(null);
+  useEffect(() => { if (ref.current) ref.current.currentTime = start; }, [start, src]);
+  return <video ref={ref} controls muted playsInline preload="metadata" src={src}
+    onPlay={(e) => { const v = e.currentTarget; if (v.currentTime < start || v.currentTime >= start + seconds - 0.1) v.currentTime = start; }}
+    onTimeUpdate={(e) => { if (e.currentTarget.currentTime >= start + seconds) e.currentTarget.pause(); }} />;
+}
+
+function ReviewDialog({ children, onClose }: { children: React.ReactNode; onClose: () => void }) {
+  const ref = useRef<HTMLDialogElement>(null);
+  useEffect(() => {
+    const dialog = ref.current;
+    dialog?.showModal();
+    return () => dialog?.close();
+  }, []);
+  return <dialog ref={ref} className="fc-dialog" aria-label="Tinjau produksi" onCancel={(e) => { e.preventDefault(); onClose(); }}>{children}</dialog>;
 }

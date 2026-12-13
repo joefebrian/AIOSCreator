@@ -1,70 +1,61 @@
 import Link from "next/link";
-import { EmptyState, Page, Pill, Surface } from "@/components/ui";
+import { ArrowUpRight, Clapperboard, Film, Image as Photo, Package, UserRound } from "lucide-react";
+import { Pill } from "@/components/ui";
 import { listJobs } from "@/lib/store";
+import { listBatches } from "@/lib/ugc-v3/batches";
+import { isActive } from "@/lib/ugc-v3/studio";
+import "@/components/create/factory.css";
 
 export const dynamic = "force-dynamic";
 
-const LOOP = ["Research", "Create", "Animate", "Publish", "Engage", "Measure", "Monetize", "Learn"];
+const formats = [
+  { title: "Video", icon: Film, href: "/create/ugc", description: "Ikuti pembuka video referensi, buat konsep baru, atau potong video lokal." },
+  { title: "Carousel", icon: Photo, href: "/create/ugc?tab=carousel", description: "Susun slide dari foto katalog atau gambar AI. Edit teks dan unduh ZIP." },
+  { title: "Short Drama", icon: Clapperboard, href: "/create/ugc?tab=drama", description: "Siapkan dialog per negara dan lanjutkan ke storyboard per episode." },
+];
 
 export default function HomePage() {
   const jobs = listJobs().slice(0, 8);
-  const scripts = jobs.filter((j) => j.kind === "script" && j.status === "completed").length;
+  const recent = listBatches().slice(0, 5);
   return (
-    <Page
-      kicker="HOME"
-      title="AI Creator Commerce OS"
-      description="Local-first OS: MotionControl, Helios studio, UGC affiliate, official distribution. North star is attributable revenue, not pretty frames."
-    >
-      <div className="flex flex-wrap gap-1.5">
-        {LOOP.map((step, i) => (
-          <span
-            key={step}
-            className="rounded-full border border-[#E6E8EE] bg-white px-2.5 py-1 text-[11px] font-semibold text-[#4B5563]"
-          >
-            {i + 1} {step}
-          </span>
+    <div className="fc-root">
+      <div className="fc-header">
+        <h1>Studio afiliasi</h1>
+        <div className="flex gap-4">
+          <Link href="/commerce/products"><Package size={16} />Produk</Link>
+          <Link href="/create/characters"><UserRound size={16} />Kreator</Link>
+        </div>
+      </div>
+      <div className="grid gap-4 lg:grid-cols-3">
+        {formats.map(({ title, description, href, icon: Icon }, i) => (
+          <Link className="group !block hover:!no-underline" key={title} href={href}>
+            <div className={`h-full rounded-2xl border p-6 transition hover:border-[#8459ff] ${i ? "border-[#e2e5ee] bg-white text-[#13162c]" : "border-[#191637] bg-[#191637] text-white"}`}>
+              <div className="flex items-center justify-between">
+                <Icon size={24} className={i ? "text-[#652dff]" : "text-[#bba5ff]"} />
+                <ArrowUpRight size={18} className="transition group-hover:translate-x-1" />
+              </div>
+              <div className="mt-8 text-xl font-bold tracking-tight">{title}</div>
+              <p className="mt-1 text-[13px] font-normal leading-relaxed opacity-80">{description}</p>
+            </div>
+          </Link>
         ))}
       </div>
-
-      <div className="mt-6 grid gap-3 sm:grid-cols-2">
-        <StartCard
-          href="/intelligence/research"
-          kicker="Intelligence"
-          title="Research · image/video to prompt"
-          body="Drop a still or clip. Qwen VL writes a photoreal prompt. Copy into Characters or I2V."
-        />
-        <StartCard
-          href="/commerce/products"
-          kicker="Killer journey"
-          title="Paste Amazon URL"
-          body="Product object first. Script and UGC hang off Commerce, not a fake social-OS home."
-        />
-        <StartCard
-          href="/create/ugc"
-          kicker="Usable now"
-          title="UGC Factory · script"
-          body={`${scripts} completed script${scripts === 1 ? "" : "s"}. Voice/render later.`}
-        />
-        <StartCard
-          href="/create/characters"
-          kicker="Create"
-          title="Characters"
-          body="Lock a face, GEN the sheet. Qwen keep-face on this 3060."
-        />
-        <StartCard
-          href="/create/motion"
-          kicker="Create"
-          title="MotionControl"
-          body="Still → clip. Local H3 or Seedance cloud if keyed."
-        />
-      </div>
-
-      <h2 className="mt-10 text-[11px] font-semibold tracking-[0.16em] text-[#9CA3AF]">JOB QUEUE</h2>
-      {jobs.length === 0 ? (
-        <div className="mt-2">
-          <EmptyState title="No jobs yet" body="Start from Products, Characters, or MotionControl." />
-        </div>
-      ) : (
+      <div className="fc-between mt-8 mb-3"><h2>Produksi terakhir</h2><Link href="/create/ugc?tab=history">Semua hasil <ArrowUpRight size={15} /></Link></div>
+      <section className="fc-panel">
+        {recent.map((batch) => <div key={batch.id} className="fc-block">
+          <div className="fc-between">
+            <strong>{batch.name}</strong>
+            <span>{isActive(batch) ? "Diproses" : `${batch.results.filter((row) => row.file).length}/${batch.results.length} selesai`}</span>
+          </div>
+          <div className="fc-between fc-muted"><span>{batch.recipe.engine} · {batch.results.map((row) => row.market).join(" / ")}</span><span>{new Date(batch.createdAt).toLocaleDateString("id-ID")}</span></div>
+        </div>)}
+        {!recent.length && <div className="fc-block"><div className="fc-between">
+          <span>Mulai dengan satu SKU untuk membuat versi di tujuh negara.</span>
+          <Link href="/commerce/products">Buka katalog <ArrowUpRight size={15} /></Link>
+        </div></div>}
+      </section>
+      {jobs.length > 0 && <details className="mt-6">
+        <summary>Antrean studio lainnya</summary>
         <ul className="mt-2 overflow-hidden rounded-2xl border border-[#E6E8EE] bg-white">
           {jobs.map((job) => (
             <li
@@ -81,34 +72,12 @@ export default function HomePage() {
             </li>
           ))}
         </ul>
-      )}
-    </Page>
+      </details>}
+    </div>
   );
 }
 
 function jobLine(job: { script?: { title?: string }; input?: string; kind: string }) {
   const raw = (job.script?.title || job.input || job.kind).replace(/\s+/g, " ").trim();
   return raw.length > 90 ? `${raw.slice(0, 87)}…` : raw;
-}
-
-function StartCard({
-  href,
-  kicker,
-  title,
-  body,
-}: {
-  href: string;
-  kicker: string;
-  title: string;
-  body: string;
-}) {
-  return (
-    <Link href={href}>
-      <Surface className="h-full transition hover:border-[#652DFF]/50">
-        <p className="text-[10px] font-semibold tracking-[0.16em] text-[#652DFF]">{kicker.toUpperCase()}</p>
-        <p className="mt-1 font-bold">{title}</p>
-        <p className="mt-1 text-[13px] leading-relaxed text-[#6B7280]">{body}</p>
-      </Surface>
-    </Link>
-  );
 }

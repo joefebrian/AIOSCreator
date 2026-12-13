@@ -170,6 +170,18 @@ export default function ShortDramaPage() {
 
   useEffect(() => {
     void load();
+    if (new URLSearchParams(location.search).get("from") !== "factory") return;
+    try {
+      const brief = JSON.parse(sessionStorage.getItem("aios.drama-brief") || "null");
+      if (!brief || typeof brief.script !== "string") throw Error();
+      setTitle(brief.title || "");
+      setScript(brief.script);
+      setCharacterId(brief.characterId || "");
+      sessionStorage.removeItem("aios.drama-brief");
+      window.history.replaceState(null, "", "/create/short-drama");
+    } catch {
+      setError("Brief belum terbaca. Buka lagi dari UGC Factory.");
+    }
   }, []);
 
   useEffect(() => {
