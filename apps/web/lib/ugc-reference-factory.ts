@@ -12,23 +12,16 @@ import { skuIdentityUrl } from "./product-import";
 import { assertSpendAllowed } from "./spend-cap";
 import { ensureReferenceBlueprint, latestBlueprint, type ReferenceBlueprint } from "./ugc-reference-blueprint";
 import { presentFact } from "./fact-evidence";
-import { catalogDisplayName, readSharedCatalog } from "./shared-catalog";
+import { marketOf, catalogDisplayName, readSharedCatalog } from "./shared-catalog";
 import { createFactoryProduction, pinFactoryReference, readFactoryV2, saveMeasuredVoice, saveRecreationPlan, setFactoryPlanningMode, type FactoryPlanBeat, type PlanDraft } from "./ugc-factory-v2";
 import { listUgcReferences, reviewUgcAnalysis } from "./ugc-references";
-
-const LOCALE: Record<string, string> = {
-  ID: "id-ID",
-  MY: "ms-MY",
-  SG: "en-SG",
-  TH: "th-TH",
-  US: "en-US",
-};
 
 function place(market: string | null | undefined, locale: string | null | undefined) {
   const marketId = (market || "").trim();
   if (!marketId) throw new Error("Choose a target market.");
-  if (!LOCALE[marketId]) throw new Error("Market must be Indonesia, Malaysia, Singapore, Thailand, or the United States.");
-  const localeId = (locale || "").trim() || LOCALE[marketId];
+  const target = marketOf(marketId);
+  if (!target) throw new Error("Select a supported target market.");
+  const localeId = (locale || "").trim() || target.locales[0];
   return { market: marketId, locale: localeId };
 }
 

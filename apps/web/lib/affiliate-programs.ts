@@ -44,13 +44,14 @@ export const PROGRAM_DEFS: ProgramDef[] = [
   },
 ];
 
-export type ShopeeMarket = "id" | "my" | "th" | "sg";
+export type ShopeeMarket = "id" | "my" | "th" | "sg" | "ph";
 
 export const SHOPEE_MARKETS: { id: ShopeeMarket; label: string }[] = [
   { id: "id", label: "Indonesia" },
   { id: "my", label: "Malaysia" },
   { id: "th", label: "Thailand" },
   { id: "sg", label: "Singapore" },
+  { id: "ph", label: "Philippines" },
 ];
 
 type Store = {

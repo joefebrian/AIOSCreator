@@ -65,7 +65,7 @@ export type Character = {
   inspiration?: CharacterInspiration[];
   visibility?: "private" | "public";
   /** Campaign countries this person can be assigned to. Empty until set on the character. */
-  markets?: ("ID" | "MY" | "SG" | "TH" | "JP" | "US")[];
+  markets?: import("./markets").MarketId[];
   socialAccounts?: {
     platform: "tiktok" | "instagram" | "youtube" | "threads" | "x" | "pinterest";
     handle?: string;

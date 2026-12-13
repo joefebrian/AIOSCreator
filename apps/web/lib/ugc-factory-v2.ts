@@ -1,3 +1,4 @@
+import { TARGET_MARKETS } from "./markets";
 import { randomUUID } from "node:crypto";
 import fs from "node:fs";
 import path from "node:path";
@@ -11,14 +12,7 @@ import { targetListingBlocker } from "./shopee-affiliate-link";
 import { pinnedBlueprintStale } from "./ugc-reference-blueprint";
 import { reviewedReferencePatterns, type ReviewedReferencePattern } from "./ugc-references";
 
-/** Pilot markets. Japan is not a creation default. */
-export const FACTORY_V2_MARKETS = [
-  { id: "ID", label: "Indonesia", locales: ["id-ID"], currency: "IDR" },
-  { id: "MY", label: "Malaysia", locales: ["ms-MY", "en-MY"], currency: "MYR" },
-  { id: "SG", label: "Singapore", locales: ["en-SG"], currency: "SGD" },
-  { id: "TH", label: "Thailand", locales: ["th-TH"], currency: "THB" },
-  { id: "US", label: "United States", locales: ["en-US"], currency: "USD" },
-] as const;
+export const FACTORY_V2_MARKETS = TARGET_MARKETS;
 
 export type FactoryMarketId = (typeof FACTORY_V2_MARKETS)[number]["id"];
 
@@ -753,7 +747,7 @@ export function createFactoryProduction(input: {
   const key = input.idempotencyKey.trim();
   if (!key) throw new Error("Missing idempotency key");
   const market = marketOf(input.market);
-  if (!market) throw new Error("Market must be Indonesia, Malaysia, Singapore, Thailand, or the United States");
+  if (!market) throw new Error("Select a supported target market");
   if (!market.locales.some((id) => id === input.locale)) {
     throw new Error(`${market.label} does not use ${input.locale}`);
   }

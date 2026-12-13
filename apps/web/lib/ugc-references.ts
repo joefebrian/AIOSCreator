@@ -175,7 +175,7 @@ function cleanMarket(market: string | null | undefined, locale: string | null | 
   const localeId = (locale || "").trim();
   if (!marketId && !localeId) return { market: null, locale: null };
   const row = CATALOG_MARKETS.find((item) => item.id === marketId);
-  if (!row) throw new Error("Market must be Indonesia, Malaysia, Singapore, Thailand, or the United States.");
+  if (!row) throw new Error("Select a supported target market.");
   if (localeId && !row.locales.some((id) => id === localeId)) throw new Error(`${row.label} does not use ${localeId}.`);
   return { market: row.id, locale: localeId || null };
 }

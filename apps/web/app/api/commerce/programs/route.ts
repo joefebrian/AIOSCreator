@@ -20,6 +20,7 @@ export async function POST(req: Request) {
     my?: string;
     th?: string;
     sg?: string;
+    ph?: string;
   };
   const id = (body.id || "").trim();
   if (id === "involve") {
@@ -28,7 +29,7 @@ export async function POST(req: Request) {
   }
   if (id === "shopee") {
     try {
-      const markets: Partial<Record<ShopeeMarket, string>> = { id: body.indonesia, my: body.my, th: body.th, sg: body.sg };
+      const markets: Partial<Record<ShopeeMarket, string>> = { id: body.indonesia, my: body.my, th: body.th, sg: body.sg, ph: body.ph };
       setShopeeMarkets(markets);
     } catch (err) {
       return NextResponse.json({ error: err instanceof Error ? err.message : "save failed" }, { status: 400 });
