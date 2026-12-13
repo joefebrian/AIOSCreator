@@ -1,0 +1,266 @@
+{
+  "version": 1,
+  "checkedAgainst": "2026-12-12",
+  "qc": {
+    "faceSimMethod": "opencv-yunet-sface-cosine",
+    "faceSimThreshold": 0.548,
+    "faceSimFloor": 0.363,
+    "meanGenuine": 0.8672,
+    "meanImpostor": 0.2289,
+    "yunet": "face_detection_yunet_2023mar.onnx",
+    "yunetSha256": "8f2383e4dd3cfbb4553ea8718107fc0423210dc964f9f4280604804ed2552fa4",
+    "sface": "face_recognition_sface_2021dec.onnx",
+    "sfaceSha256": "0ba9fbfa01b5270c96627c4ef784da859931e02f04419c829e83484087c34e79"
+  },
+  "plates": {
+    "primary": "qwen-image-3.0",
+    "fallback": "seedream-5-pro",
+    "outfitMissesBeforeFallback": 2,
+    "outfit": "plain white crew-neck short-sleeve cotton t-shirt and light blue straight-leg jeans",
+    "outfitModel": "qwen3-vl-plus"
+  },
+  "carousel": {
+    "capUsd": 6,
+    "patchCapUsd": 2,
+    "copyModel": "qwen-turbo",
+    "engines": [
+      {
+        "id": "qwen-image-3.0",
+        "usd": 0.046,
+        "faceSim": 0.891,
+        "note": "Outfit can drift. Outfit lock stays on.",
+        "recommendWhen": "person"
+      },
+      {
+        "id": "seedream-5-pro",
+        "usd": 0.09,
+        "faceSim": 0.761,
+        "note": "Lower face score. Use when the operator picks it.",
+        "recommendWhen": "product"
+      }
+    ],
+    "imageEngines": [
+      {
+        "id": "qwen-image-3.0",
+        "label": "Qwen Image 3.0",
+        "mode": "cloud",
+        "usd": 0.046,
+        "price": "$0.046",
+        "maxRefs": 3,
+        "faceSim": 0.891,
+        "note": "Outfit can drift. Outfit lock stays on. Face 0.891.",
+        "recommendWhen": "person",
+        "license": "Alibaba Model Studio paid",
+        "research": false
+      },
+      {
+        "id": "seedream-5-pro",
+        "label": "Seedream 5 Pro",
+        "mode": "cloud",
+        "usd": 0.09,
+        "price": "$0.090",
+        "maxRefs": 3,
+        "faceSim": 0.761,
+        "note": "Face 0.761. BytePlus plan is not active.",
+        "recommendWhen": "",
+        "license": "BytePlus ModelArk paid",
+        "research": false
+      },
+      {
+        "id": "muse-image-1.0",
+        "label": "Muse Image 1.0",
+        "mode": "cloud",
+        "usd": 0.01,
+        "price": "$0.010",
+        "maxRefs": 3,
+        "faceSim": 0.6489,
+        "note": "wajah 0.649. outfit ok. label ok.",
+        "recommendWhen": "product",
+        "license": "Meta Model API paid",
+        "research": false
+      },
+      {
+        "id": "qwen-image-2.1",
+        "label": "Qwen Image 2.1",
+        "mode": "local",
+        "usd": 0,
+        "price": "GPU",
+        "maxRefs": 3,
+        "faceSim": 0.8266,
+        "note": "wajah 0.827. outfit ok. label rusak.",
+        "recommendWhen": "",
+        "license": "Qwen Research",
+        "research": true
+      }
+    ]
+  },
+  "draftSlot": "wan-std",
+  "slots": {
+    "wan-prime": {
+      "label": "Wan 3.0 Prime",
+      "provider": "dashscope",
+      "providerModel": "wan3.0-video-prime",
+      "rateModel": "wan-3-0",
+      "bakeoff": true,
+      "nativeAudioVerified": true,
+      "negativePrompt": false,
+      "resolution": "720P",
+      "resolutions": [
+        "480P",
+        "720P",
+        "1080P"
+      ],
+      "duration": {
+        "min": 2,
+        "max": 30
+      },
+      "refs": {
+        "image": 10,
+        "video": 5,
+        "videoSec": 15,
+        "audio": 5,
+        "audioSec": 15
+      },
+      "audioInput": "https",
+      "refTokens": {
+        "image": "Image {n}",
+        "audio": "Audio {n}",
+        "video": "Video {n}"
+      },
+      "usdPerSec": 0.14
+    },
+    "wan-std": {
+      "label": "Wan 3.0",
+      "provider": "dashscope",
+      "providerModel": "wan3.0-video",
+      "rateModel": "wan-3-0-std",
+      "bakeoff": false,
+      "nativeAudioVerified": false,
+      "negativePrompt": false,
+      "resolution": "720P",
+      "resolutions": [
+        "480P",
+        "720P",
+        "1080P"
+      ],
+      "duration": {
+        "min": 2,
+        "max": 30
+      },
+      "refs": {
+        "image": 10,
+        "video": 5,
+        "videoSec": 15,
+        "audio": 5,
+        "audioSec": 15
+      },
+      "audioInput": "https",
+      "refTokens": {
+        "image": "Image {n}",
+        "audio": "Audio {n}",
+        "video": "Video {n}"
+      },
+      "usdPerSec": 0.07
+    },
+    "seedance-2-5": {
+      "label": "Seedance 2.5",
+      "provider": "byteplus",
+      "providerModel": "dreamina-seedance-2-5-260628",
+      "rateModel": "seedance-2-5",
+      "bakeoff": true,
+      "nativeAudioVerified": false,
+      "negativePrompt": false,
+      "resolution": "720p",
+      "resolutions": [
+        "480p",
+        "720p",
+        "1080p"
+      ],
+      "duration": {
+        "min": 4,
+        "max": 30
+      },
+      "refs": {
+        "image": 30,
+        "video": 10,
+        "audio": 10
+      },
+      "audioInput": "https",
+      "refTokens": {
+        "image": "@Image{n}",
+        "audio": "@Audio{n}",
+        "video": "@Video{n}"
+      },
+      "usdPerSec": 0.0738
+    },
+    "magi-2": {
+      "label": "MAGI-2",
+      "provider": "higgsfield",
+      "providerModel": "sand/magi-2/reference-to-video",
+      "rateModel": "magi-2",
+      "bakeoff": false,
+      "nativeAudioVerified": false,
+      "negativePrompt": false,
+      "resolution": "1080p",
+      "resolutions": [
+        "1080p"
+      ],
+      "duration": {
+        "min": 4,
+        "max": 30
+      },
+      "refs": {
+        "image": 10,
+        "video": 5,
+        "videoSec": 30,
+        "audio": 5,
+        "audioSec": 30
+      },
+      "audioMinSec": 2,
+      "audioInput": "https",
+      "refTokens": {
+        "image": "image {n}",
+        "audio": "audio {n}",
+        "video": "video {n}"
+      },
+      "usdPerSec": 0.08
+    }
+  },
+  "routing": {
+    "a-roll-long": {
+      "primary": null,
+      "fallback": null,
+      "evidence": "pending M0 bake-off"
+    },
+    "a-roll-short": {
+      "primary": null,
+      "fallback": null,
+      "evidence": "wan-prime job f043fe2f-dddc-4746-979f-a971b8498472 audio=true face=n/a pass=false insightface is not installed (ModuleNotFoundError) | seedance-2-5 error: The request failed because the input image 'content[1]' may contain real person. Request id: 021797045584070c305af2c12e62e554ff5b6f08b2a8ff74d5c67 | magi-2 error: {\"detail\":\"model_unavailable\"}"
+    },
+    "demo-motion": {
+      "primary": null,
+      "fallback": null,
+      "evidence": "wan-prime job 9d562786-c8aa-4bd6-8630-4f1a554170d4 audio=true face=n/a pass=false insightface is not installed (ModuleNotFoundError) | seedance-2-5 error: The request failed because the input image 'content[1]' may contain real person. Request id: 0217970456681260d9bd7330cfa68208494cd13d7460bba4f4aca | magi-2 error: {\"detail\":\"model_unavailable\"}"
+    },
+    "broll": {
+      "primary": null,
+      "fallback": null,
+      "evidence": "wan-prime job 41282998-123e-411b-83d0-adc2a4ef31f6 audio=true face=n/a pass=false face sim returned no JSON | seedance-2-5 error: The request failed because the input image 'content[1]' may contain real person. Request id: 021797045742585b60c2cebbbed8b1cc7b57b46439bb32bc7b9ac | magi-2 error: {\"detail\":\"model_unavailable\"}"
+    },
+    "clone-edit": {
+      "primary": null,
+      "fallback": null,
+      "evidence": "pending M0 bake-off"
+    },
+    "hero-label": {
+      "primary": null,
+      "fallback": null,
+      "evidence": "pending M0 bake-off"
+    },
+    "silent": {
+      "primary": null,
+      "fallback": null,
+      "evidence": "pending M0 bake-off"
+    }
+  }
+}

@@ -1,0 +1,27 @@
+{
+  "id": "problem_to_habit",
+  "name": "Masalah kecil jadi kebiasaan",
+  "why": "Masalah sehari-hari dijawab dengan cara pakai yang diulang, bukan janji hasil.",
+  "bestFor": ["habit", "skincare"],
+  "legacyTypeIds": ["T09"],
+  "dna": {
+    "id": "starter-problem-to-habit",
+    "sampleId": "problem_to_habit",
+    "slideCount": 6,
+    "aspect": "9:16",
+    "format": "problem_to_habit",
+    "narrative": "Masalah kecil, lalu cara yang aku ulang tiap hari.",
+    "language": "id",
+    "register": "aku/kamu",
+    "hook": { "mechanism": "question", "pattern": "pertanyaan masalah kecil" },
+    "captionPattern": "white_stroke",
+    "slides": [
+      { "index": 1, "role": "hook", "imageType": "selfie", "personVisible": true, "faceVisible": true, "productVisible": false, "scene": "relatable tired face in a bedroom", "framing": "front camera", "lighting": "lamp", "text": { "content": "muka kamu juga gampang lengket malam-malam?", "pattern": "small relatable question", "words": 7, "lines": 2, "position": "top", "style": "white_stroke", "sizeRel": 0.046, "emoji": false } },
+      { "index": 2, "role": "problem", "imageType": "lifestyle_no_product", "personVisible": false, "faceVisible": false, "productVisible": false, "scene": "messy bedside table at night", "framing": "rear camera", "lighting": "lamp", "text": { "content": "aku biasanya langsung rebahan", "pattern": "situation detail", "words": 5, "lines": 1, "position": "bottom", "style": "white_stroke", "sizeRel": 0.044, "emoji": false } },
+      { "index": 3, "role": "discovery", "imageType": "pov_hands", "personVisible": true, "faceVisible": false, "productVisible": true, "scene": "hands pick up the product from the sink", "framing": "rear camera", "lighting": "lamp", "text": { "content": "terus aku coba bikin ini jadi kebiasaan", "pattern": "habit decision", "words": 8, "lines": 2, "position": "bottom", "style": "white_stroke", "sizeRel": 0.042, "emoji": false } },
+      { "index": 4, "role": "point", "imageType": "pov_hands", "personVisible": true, "faceVisible": false, "productVisible": true, "scene": "hands use the product the listed way", "framing": "close rear camera", "lighting": "lamp", "text": { "content": "swipe sisi timbul dulu, baru yang halus", "pattern": "how to use from facts", "words": 8, "lines": 2, "position": "bottom", "style": "white_stroke", "sizeRel": 0.042, "emoji": false } },
+      { "index": 5, "role": "point", "imageType": "product_in_context", "personVisible": false, "faceVisible": false, "productVisible": true, "scene": "product left in a spot that is always visible on the sink", "framing": "rear camera", "lighting": "daylight", "text": { "content": "aku taruh di pinggir wastafel biar keliatan", "pattern": "consistency trick", "words": 8, "lines": 2, "position": "bottom", "style": "white_stroke", "sizeRel": 0.042, "emoji": false } },
+      { "index": 6, "role": "cta", "imageType": "selfie", "personVisible": true, "faceVisible": true, "productVisible": false, "scene": "calm selfie", "framing": "front camera", "lighting": "window", "text": { "content": "kamu taruhnya di mana biar inget?", "pattern": "question back", "words": 7, "lines": 2, "position": "bottom", "style": "white_stroke", "sizeRel": 0.044, "emoji": false } }
+    ]
+  }
+}

@@ -40,7 +40,7 @@ export default function HomePage() {
           body="Product object first. Script and UGC hang off Commerce, not a fake social-OS home."
         />
         <StartCard
-          href="/create/ugc-factory"
+          href="/create/ugc"
           kicker="Usable now"
           title="UGC Factory · script"
           body={`${scripts} completed script${scripts === 1 ? "" : "s"}. Voice/render later.`}

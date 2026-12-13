@@ -1,0 +1,27 @@
+{
+  "id": "always_in_my_bag",
+  "name": "Yang selalu ada di tas",
+  "why": "Produk jadi salah satu barang yang tidak dikeluarkan dari tas, karena praktis.",
+  "bestFor": ["carry", "daily"],
+  "legacyTypeIds": ["F13"],
+  "dna": {
+    "id": "starter-always-in-my-bag",
+    "sampleId": "always_in_my_bag",
+    "slideCount": 6,
+    "aspect": "9:16",
+    "format": "always_in_my_bag",
+    "narrative": "Isi tas yang tidak pernah dikeluarkan.",
+    "language": "id",
+    "register": "aku/kamu",
+    "hook": { "mechanism": "list", "pattern": "isi tas yang nggak pernah keluar" },
+    "captionPattern": "plain_white",
+    "slides": [
+      { "index": 1, "role": "hook", "imageType": "flatlay", "personVisible": false, "faceVisible": false, "productVisible": true, "scene": "open tote with generic items and the product", "framing": "top down", "lighting": "window", "text": { "content": "isi tas aku yang nggak pernah aku keluarin", "pattern": "bag contents hook", "words": 8, "lines": 2, "position": "bottom", "style": "plain_white", "sizeRel": 0.044, "emoji": false } },
+      { "index": 2, "role": "point", "imageType": "pov_hands", "personVisible": true, "faceVisible": false, "productVisible": false, "scene": "hands hold a plain unlabeled lip balm", "framing": "rear camera", "lighting": "daylight", "text": { "content": "lip balm polos, bibir gampang kering", "pattern": "other item", "words": 6, "lines": 2, "position": "bottom", "style": "plain_white", "sizeRel": 0.042, "emoji": false } },
+      { "index": 3, "role": "point", "imageType": "pov_hands", "personVisible": true, "faceVisible": false, "productVisible": true, "scene": "hands hold the product as the hero item", "framing": "rear camera", "lighting": "daylight", "text": { "content": "ini selalu dibawa karena muat dan gampang dipakai", "pattern": "why the product stays", "words": 8, "lines": 2, "position": "bottom", "style": "plain_white", "sizeRel": 0.04, "emoji": false } },
+      { "index": 4, "role": "point", "imageType": "product_in_context", "personVisible": false, "faceVisible": false, "productVisible": true, "scene": "product used outside, on a cafe table", "framing": "rear camera", "lighting": "daylight", "text": { "content": "kalau lagi di luar, tinggal pakai", "pattern": "use moment", "words": 7, "lines": 2, "position": "bottom", "style": "plain_white", "sizeRel": 0.042, "emoji": false } },
+      { "index": 5, "role": "point", "imageType": "pov_hands", "personVisible": true, "faceVisible": false, "productVisible": false, "scene": "hands hold plain wired earphones with no logo", "framing": "rear camera", "lighting": "daylight", "text": { "content": "earphone kabel, simpel", "pattern": "other item", "words": 4, "lines": 1, "position": "bottom", "style": "plain_white", "sizeRel": 0.044, "emoji": false } },
+      { "index": 6, "role": "cta", "imageType": "selfie", "personVisible": true, "faceVisible": true, "productVisible": false, "scene": "selfie with a plain tote on the shoulder", "framing": "front camera", "lighting": "window", "text": { "content": "tas kamu isinya apa aja?", "pattern": "soft ask", "words": 5, "lines": 1, "position": "bottom", "style": "plain_white", "sizeRel": 0.044, "emoji": false } }
+    ]
+  }
+}

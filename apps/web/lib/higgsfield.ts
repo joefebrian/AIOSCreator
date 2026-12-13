@@ -1,6 +1,7 @@
 import fs from "node:fs";
 import { CloudSafetyError, cloudHttpError, type CloudCreds } from "./cloud-router";
 import { parseImageAspect } from "./image-aspect";
+import { assertSpendAllowed } from "./spend-cap";
 import { normalizeStillRefs, type StillRefs } from "./still-refs";
 
 const HF_ROOT = "https://api.higgsfield.ai";
@@ -46,6 +47,8 @@ function mimeOf(file: string) {
   if (lower.endsWith(".jpg") || lower.endsWith(".jpeg")) return "image/jpeg";
   if (lower.endsWith(".webp")) return "image/webp";
   if (lower.endsWith(".mp4") || lower.endsWith(".mov")) return "video/mp4";
+  if (lower.endsWith(".mp3")) return "audio/mpeg";
+  if (lower.endsWith(".wav")) return "audio/wav";
   return "image/png";
 }
 
@@ -164,10 +167,15 @@ export async function higgsfieldSubmit(apiKey: string, path: string, body: Recor
       "Higgsfield blocked this as NSFW. For video: Grok Imagine Video, and drop nudity/undressing/underwear from the prompt (including NEGATIVE). For stills: Grok Imagine or Qwen Image Edit.",
     );
   }
-  if (!res.ok) throw cloudHttpError(res.status, json.error?.toString() || json.message || `Higgsfield HTTP ${res.status}`);
+  if (!res.ok) {
+    const detail = typeof json.error === "string" ? json.error : json.error?.message || json.message || JSON.stringify(json).slice(0, 240);
+    throw cloudHttpError(res.status, detail || `Higgsfield HTTP ${res.status}`);
+  }
   const statusUrl = json.status_url || (json.request_id ? `${HF_ROOT}/requests/${json.request_id}/status` : "");
   if (!statusUrl) throw new Error("Higgsfield returned no status_url");
-  return pollHiggsfield(apiKey, statusUrl);
+  const done = await pollHiggsfield(apiKey, statusUrl);
+  if (!done.request_id && json.request_id) done.request_id = json.request_id;
+  return done;
 }
 
 function videoFrom(json: HfStatus) {
@@ -197,6 +205,85 @@ export async function higgsfieldGenjutsuMotion(apiKey: string, videoPath: string
     resolution: "720p",
   });
   return videoFrom(done);
+}
+
+export const MAGI_REF_IMAGE_MAX = 10;
+export const MAGI_REF_AUDIO_MAX = 5;
+export const MAGI_REF_VIDEO_MAX = 5;
+
+/** Higgsfield MAGI-2 reference-to-video accepts 1080p only. Other values are not sent. */
+export function buildMagiReferenceBody(input: {
+  prompt: string;
+  imageUrls: string[];
+  audioUrls?: string[];
+  videoUrls?: string[];
+  seconds: number;
+  aspectRatio: string;
+  generateAudio?: boolean;
+  seed?: number;
+}) {
+  const imageUrls = input.imageUrls.filter(Boolean);
+  const audioUrls = (input.audioUrls || []).filter(Boolean);
+  const videoUrls = (input.videoUrls || []).filter(Boolean);
+  if (imageUrls.length > MAGI_REF_IMAGE_MAX) throw new Error(`MAGI-2 accepts ${MAGI_REF_IMAGE_MAX} reference images. Got ${imageUrls.length}.`);
+  if (audioUrls.length > MAGI_REF_AUDIO_MAX) throw new Error(`MAGI-2 accepts ${MAGI_REF_AUDIO_MAX} reference audio clips. Got ${audioUrls.length}.`);
+  if (videoUrls.length > MAGI_REF_VIDEO_MAX) throw new Error(`MAGI-2 accepts ${MAGI_REF_VIDEO_MAX} reference videos. Got ${videoUrls.length}.`);
+  const duration = Math.round(input.seconds);
+  if (duration < 4 || duration > 30) throw new Error(`MAGI-2 accepts 4–30 seconds. Got ${duration}.`);
+  const body: Record<string, unknown> = {
+    prompt: input.prompt.trim(),
+    duration,
+    resolution: "1080p",
+    aspect_ratio: input.aspectRatio,
+    generate_audio: input.generateAudio !== false,
+    image_urls: imageUrls,
+  };
+  if (audioUrls.length) body.audio_urls = audioUrls;
+  if (videoUrls.length) body.video_urls = videoUrls;
+  if (input.seed != null) body.seed = input.seed;
+  return body;
+}
+
+/** Reference-to-video on the Higgsfield account. modelPath comes from ugc-v3.models.json. */
+export async function higgsfieldMagiReference(apiKey: string, input: {
+  modelPath: string;
+  rateModel: string;
+  prompt: string;
+  imagePaths: string[];
+  audioPaths?: string[];
+  videoPaths?: string[];
+  seconds: number;
+  aspectRatio: string;
+  generateAudio?: boolean;
+  seed?: number;
+}) {
+  const images = input.imagePaths.filter((file) => file && fs.existsSync(file));
+  const audios = (input.audioPaths || []).filter((file) => file && fs.existsSync(file));
+  const videos = (input.videoPaths || []).filter((file) => file && fs.existsSync(file));
+  if (!input.modelPath.trim()) throw new Error("MAGI-2 model path is missing.");
+  if (!input.rateModel.trim()) throw new Error("MAGI-2 rate card is missing.");
+  if (!images.length) throw new Error("MAGI-2 needs a character image.");
+  const duration = Math.round(input.seconds);
+  assertSpendAllowed({ model: input.rateModel, durationSec: duration });
+  const imageUrls: string[] = [];
+  for (const file of images) imageUrls.push(await higgsfieldUpload(apiKey, file));
+  const audioUrls: string[] = [];
+  for (const file of audios) audioUrls.push(await higgsfieldUpload(apiKey, file));
+  const videoUrls: string[] = [];
+  for (const file of videos) videoUrls.push(await higgsfieldUpload(apiKey, file));
+  const body = buildMagiReferenceBody({
+    prompt: input.prompt,
+    imageUrls,
+    audioUrls,
+    videoUrls,
+    seconds: duration,
+    aspectRatio: input.aspectRatio,
+    generateAudio: input.generateAudio,
+    seed: input.seed,
+  });
+  const done = await higgsfieldSubmit(apiKey, input.modelPath, body);
+  const buffer = await videoFrom(done);
+  return { buffer, providerJobId: done.request_id || "", resolution: "1080p" as const };
 }
 
 export async function higgsfieldSeedanceI2V(p: CloudCreds, stillPath: string, prompt: string, seconds = 5) {

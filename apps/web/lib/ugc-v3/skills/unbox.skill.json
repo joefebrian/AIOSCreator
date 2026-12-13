@@ -1,0 +1,79 @@
+{
+  "id": "unbox",
+  "version": 1,
+  "name": "Unbox",
+  "legacyTypeIds": ["F07", "F08", "T01"],
+  "faceVisible": "mixed",
+  "requiredAssets": ["packaging", "product_front"],
+  "shotGrammar": [
+    {
+      "role": "hook",
+      "shotType": "pov_hands",
+      "action": "holds the closed {product} box on the table",
+      "durationSec": [2, 3],
+      "keyframe": "plate",
+      "speech": "voiceover"
+    },
+    {
+      "role": "demo",
+      "shotType": "pov_hands",
+      "action": "opens the seal of the {product} box",
+      "durationSec": [2, 3],
+      "keyframe": "first_last",
+      "speech": "voiceover"
+    },
+    {
+      "role": "discovery",
+      "shotType": "pov_hands",
+      "action": "lifts {product} out of the open box",
+      "durationSec": [2, 3],
+      "keyframe": "first_last",
+      "speech": "voiceover"
+    },
+    {
+      "role": "detail",
+      "shotType": "macro_detail",
+      "action": "shows the {product} label",
+      "durationSec": [2, 3],
+      "keyframe": "plate",
+      "speech": "silent"
+    },
+    {
+      "role": "cta",
+      "shotType": "pov_hands",
+      "action": "sets {product} down, label to lens",
+      "durationSec": [2, 4],
+      "keyframe": "plate",
+      "speech": "voiceover"
+    }
+  ],
+  "promptBlocks": {
+    "device": "smartphone rear camera, handheld",
+    "setting": "table. On the table: only the box and the jar",
+    "performance": "one action",
+    "style": "raw phone footage",
+    "negatives": ["cinematic", "studio lighting", "extra objects", "extra fingers", "distorted text", "watermark", "subtitles"]
+  },
+  "script": {
+    "hookMechanisms": ["unbox"],
+    "register": ["gue/lu"],
+    "wordsPerSec": [2.2, 3.2],
+    "rules": ["block render when packaging is missing", "one action per take"]
+  },
+  "edit": { "jumpCutPauseMs": 250, "punchIn": true, "captions": "phrase", "textHook": true, "music": "none" },
+  "qc": { "faceSim": false, "productSim": true, "ocrLabel": true, "lipSync": false, "objectPermanence": true },
+  "knownFailures": [
+    {
+      "symptom": "Medicube product eefa1394 has eight photos. All of them are the jar or an ad graphic. None is a closed carton. Unbox was not rendered.",
+      "fix": "Upload a photo of the closed box, and an open-box photo if there is one. Do not render unbox from the jar photo."
+    },
+    {
+      "symptom": "The earlier 5s unbox take was asked to open, reveal, and set the product down. Objects appeared and disappeared.",
+      "fix": "One action per take. Open and reveal use first_last stills."
+    },
+    {
+      "symptom": "first_frame cannot be combined with reference_audio. A live 2s request returned that error.",
+      "fix": "Open and reveal do not lip-sync. Put the voice on in the edit. Talking-to-camera unbox stays on plate mode."
+    }
+  ]
+}

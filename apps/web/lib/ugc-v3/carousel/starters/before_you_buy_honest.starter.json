@@ -1,0 +1,28 @@
+{
+  "id": "before_you_buy_honest",
+  "name": "Sebelum checkout",
+  "why": "Fakta kemasan dan cara pakai sebelum beli, plus satu batasan jujur.",
+  "bestFor": ["consideration", "facts"],
+  "legacyTypeIds": ["T02"],
+  "dna": {
+    "id": "starter-before-you-buy",
+    "sampleId": "before_you_buy_honest",
+    "slideCount": 7,
+    "aspect": "4:5",
+    "format": "before_you_buy_honest",
+    "narrative": "Yang perlu diketahui sebelum checkout.",
+    "language": "id",
+    "register": "aku/kamu",
+    "hook": { "mechanism": "warning", "pattern": "sebelum checkout, baca ini" },
+    "captionPattern": "notes_app",
+    "slides": [
+      { "index": 1, "role": "hook", "imageType": "selfie", "personVisible": true, "faceVisible": true, "productVisible": true, "scene": "calm serious selfie holding the product", "framing": "front camera", "lighting": "window", "text": { "content": "sebelum checkout, baca ini dulu", "pattern": "read this first", "words": 6, "lines": 2, "position": "top", "style": "notes_app", "sizeRel": 0.04, "emoji": false } },
+      { "index": 2, "role": "point", "imageType": "flatlay", "personVisible": false, "faceVisible": false, "productVisible": true, "scene": "product size next to a coin, no readable rival brand", "framing": "macro", "lighting": "window", "text": { "content": "isi dan ukurannya sesuai kemasan", "pattern": "confirmed size fact", "words": 6, "lines": 2, "position": "bottom", "style": "notes_app", "sizeRel": 0.04, "emoji": false } },
+      { "index": 3, "role": "point", "imageType": "pov_hands", "personVisible": true, "faceVisible": false, "productVisible": true, "scene": "hands use the product the correct listed way", "framing": "rear camera", "lighting": "lamp", "text": { "content": "caranya ikut yang tertulis, jangan dibalik", "pattern": "correct use", "words": 7, "lines": 2, "position": "bottom", "style": "notes_app", "sizeRel": 0.038, "emoji": false } },
+      { "index": 4, "role": "objection", "imageType": "pov_hands", "personVisible": true, "faceVisible": false, "productVisible": true, "scene": "hands hold the product still", "framing": "rear camera", "lighting": "lamp", "text": { "content": "ini langkah rutin, bukan janji perubahan", "pattern": "honest limit", "words": 7, "lines": 2, "position": "bottom", "style": "notes_app", "sizeRel": 0.038, "emoji": false } },
+      { "index": 5, "role": "point", "imageType": "product_in_context", "personVisible": false, "faceVisible": false, "productVisible": true, "scene": "product in a nightly sink routine", "framing": "rear camera", "lighting": "lamp", "text": { "content": "paling cocok kalau kamu suka langkah yang singkat", "pattern": "who it fits", "words": 9, "lines": 2, "position": "bottom", "style": "notes_app", "sizeRel": 0.036, "emoji": false } },
+      { "index": 6, "role": "point", "imageType": "lifestyle_no_product", "personVisible": false, "faceVisible": false, "productVisible": false, "scene": "a clear spot on a sink where something is usually kept", "framing": "rear camera", "lighting": "daylight", "text": { "content": "taruh di tempat yang selalu kamu lihat", "pattern": "consistency tip", "words": 8, "lines": 2, "position": "bottom", "style": "notes_app", "sizeRel": 0.038, "emoji": false } },
+      { "index": 7, "role": "cta", "imageType": "selfie", "personVisible": true, "faceVisible": true, "productVisible": false, "scene": "soft selfie", "framing": "front camera", "lighting": "window", "text": { "content": "simpen kalau kamu lagi bandingin", "pattern": "soft CTA", "words": 6, "lines": 2, "position": "bottom", "style": "notes_app", "sizeRel": 0.04, "emoji": false } }
+    ]
+  }
+}

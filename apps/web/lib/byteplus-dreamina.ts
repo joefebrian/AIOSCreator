@@ -3,6 +3,7 @@ import path from "node:path";
 import { registerVirtualPortrait } from "./byteplus-assets";
 import { dreaminaModel, SEEDANCE_MODEL_ID, seedanceEditFields } from "./factory-wizard";
 import { dataRoot } from "./paths";
+import { assertSpendAllowed } from "./spend-cap";
 
 export const BYTEPLUS_VIDEO_BASE = "https://ark.ap-southeast.bytepluses.com/api/v3";
 
@@ -132,7 +133,29 @@ export async function byteplusDreaminaVideo(input: {
   });
 }
 
-async function runSeedanceTask(cfg: { apiKey: string; baseURL: string }, body: Record<string, unknown>) {
+export const SEEDANCE_REF_AUDIO_MAX = 10;
+export const SEEDANCE_REF_IMAGE_MAX = 30;
+
+/** Ark content part. Audio is a public https URL, role reference_audio. */
+export function seedanceReferenceContent(input: {
+  prompt: string;
+  imageUrls: string[];
+  audioUrls?: string[];
+}) {
+  const images = input.imageUrls.filter(Boolean);
+  const audios = (input.audioUrls || []).filter(Boolean);
+  if (images.length > SEEDANCE_REF_IMAGE_MAX) throw new Error(`Seedance accepts ${SEEDANCE_REF_IMAGE_MAX} reference images. Got ${images.length}.`);
+  if (audios.length > SEEDANCE_REF_AUDIO_MAX) throw new Error(`Seedance accepts ${SEEDANCE_REF_AUDIO_MAX} reference audio clips. Got ${audios.length}.`);
+  const content: Record<string, unknown>[] = [{ type: "text", text: input.prompt }];
+  for (const url of images) content.push({ type: "image_url", image_url: { url }, role: "reference_image" });
+  for (const url of audios) {
+    if (!/^https:\/\//i.test(url)) throw new Error("Seedance reference audio must be a public https URL.");
+    content.push({ type: "audio_url", audio_url: { url }, role: "reference_audio" });
+  }
+  return content;
+}
+
+async function runSeedanceTaskDetailed(cfg: { apiKey: string; baseURL: string }, body: Record<string, unknown>) {
   const created = await fetch(`${cfg.baseURL}/contents/generations/tasks`, {
     method: "POST",
     headers: { Authorization: `Bearer ${cfg.apiKey}`, "Content-Type": "application/json" },
@@ -157,7 +180,7 @@ async function runSeedanceTask(cfg: { apiKey: string; baseURL: string }, body: R
       if (!url) throw new Error("BytePlus finished with no video url.");
       const file = await fetch(url, { signal: AbortSignal.timeout(180_000) });
       if (!file.ok) throw new Error(`Video download HTTP ${file.status}`);
-      return Buffer.from(await file.arrayBuffer());
+      return { buffer: Buffer.from(await file.arrayBuffer()), providerJobId: taskId };
     }
     if (status === "failed" || status === "cancelled" || status === "expired") {
       const reason = typeof json.error === "string" ? json.error : json.error?.message || status;
@@ -165,6 +188,60 @@ async function runSeedanceTask(cfg: { apiKey: string; baseURL: string }, body: R
     }
   }
   throw new Error("BytePlus timed out waiting for the clip.");
+}
+
+async function runSeedanceTask(cfg: { apiKey: string; baseURL: string }, body: Record<string, unknown>) {
+  return (await runSeedanceTaskDetailed(cfg, body)).buffer;
+}
+
+/** Reference images plus reference audio. model is the provider id from ugc-v3.models.json. A face is registered only when portraitFirst is set. */
+export async function byteplusSeedanceReference(input: {
+  model: string;
+  rateModel: string;
+  prompt: string;
+  imagePaths: string[];
+  audioUrls?: string[];
+  seconds: number;
+  ratio: "9:16" | "16:9" | "1:1";
+  resolution?: "480p" | "720p" | "1080p";
+  generateAudio?: boolean;
+  portraitFirst?: boolean;
+}) {
+  const model = input.model.trim();
+  const rateModel = input.rateModel.trim();
+  if (!model) throw new Error("Seedance model id is missing.");
+  if (!rateModel) throw new Error("Seedance rate card is missing.");
+  const images = input.imagePaths.filter((file) => file && fs.existsSync(file));
+  if (!images.length) throw new Error("Seedance needs a reference image.");
+  const seconds = Math.round(input.seconds || 5);
+  if (seconds < 4 || seconds > 30) throw new Error(`Seedance accepts 4–30 seconds. Got ${seconds}.`);
+  assertSpendAllowed({ model: rateModel, durationSec: seconds });
+  const resolution = input.resolution || "720p";
+  const imageUrls: string[] = [];
+  for (let i = 0; i < images.length; i++) {
+    if (input.portraitFirst && i === 0) {
+      const id = await registerVirtualPortrait(images[i]);
+      imageUrls.push(`asset://${id}`);
+    } else {
+      imageUrls.push(dataUrl(images[i]));
+    }
+  }
+  const content = seedanceReferenceContent({
+    prompt: input.prompt,
+    imageUrls,
+    audioUrls: input.audioUrls,
+  });
+  const cfg = byteplusFactoryConfig();
+  const result = await runSeedanceTaskDetailed(cfg, {
+    model,
+    content,
+    duration: seconds,
+    ratio: input.ratio,
+    resolution,
+    generate_audio: input.generateAudio !== false,
+    watermark: false,
+  });
+  return { ...result, generateAudio: input.generateAudio !== false, resolution };
 }
 
 /** ShortDrama and Studio Seedance. Episode 1 is a still. The next episode continues the previous clip. */

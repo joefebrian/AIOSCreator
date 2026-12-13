@@ -431,22 +431,27 @@ export async function hostPublicFile(filePath: string, mime: string, fallbackNam
 
   const uguu = new FormData();
   uguu.append("files[]", blob, name);
-  const uguuRes = await fetch("https://uguu.se/upload", {
-    method: "POST",
-    body: uguu,
-    signal: AbortSignal.timeout(180_000),
-  });
-  const uguuText = (await uguuRes.text()).trim();
-  if (uguuRes.ok) {
-    try {
-      const data = JSON.parse(uguuText) as { success?: boolean; files?: { url?: string }[] };
-      const url = data.files?.[0]?.url || "";
-      if (data.success && /^https?:\/\//i.test(url) && (await urlServesFile(url))) return url;
-    } catch {
-      /* fall through */
+  try {
+    const uguuRes = await fetch("https://uguu.se/upload", {
+      method: "POST",
+      body: uguu,
+      signal: AbortSignal.timeout(180_000),
+    });
+    const uguuText = (await uguuRes.text()).trim();
+    if (uguuRes.ok) {
+      try {
+        const data = JSON.parse(uguuText) as { success?: boolean; files?: { url?: string }[] };
+        const url = data.files?.[0]?.url || "";
+        if (data.success && /^https?:\/\//i.test(url) && (await urlServesFile(url))) return url;
+      } catch {
+        /* fall through */
+      }
     }
+    failures.push(hostFailure("uguu", uguuRes.status, uguuText));
+  } catch (err) {
+    const cause = err && typeof err === "object" && "cause" in err ? String((err as { cause?: { code?: string } }).cause?.code || "") : "";
+    failures.push(`uguu ${cause || (err instanceof Error ? err.message : "failed")}`);
   }
-  failures.push(hostFailure("uguu", uguuRes.status, uguuText));
 
   const litter = new FormData();
   litter.append("reqtype", "fileupload");

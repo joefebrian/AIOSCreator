@@ -1,0 +1,28 @@
+{
+  "id": "daily_routine",
+  "name": "Rutinitas yang akhirnya konsisten",
+  "why": "Produk masuk sebagai satu langkah di rutinitas yang sudah ada, bukan sebagai iklan.",
+  "bestFor": ["skincare", "habit", "daily"],
+  "legacyTypeIds": ["T03", "T07"],
+  "dna": {
+    "id": "starter-daily-routine",
+    "sampleId": "daily_routine",
+    "slideCount": 7,
+    "aspect": "9:16",
+    "format": "daily_routine",
+    "narrative": "Rutinitas yang akhirnya konsisten karena ada satu langkah produk.",
+    "language": "id",
+    "register": "aku/kamu",
+    "hook": { "mechanism": "pov", "pattern": "POV: rutinitas {waktu} aku yang akhirnya konsisten" },
+    "captionPattern": "white_box_black_text",
+    "slides": [
+      { "index": 1, "role": "hook", "imageType": "selfie", "personVisible": true, "faceVisible": true, "productVisible": true, "scene": "just-woken bedroom, holding the product", "framing": "front camera arm's length", "lighting": "window morning light", "text": { "content": "POV: rutinitas malam aku yang akhirnya konsisten", "pattern": "POV: rutinitas {waktu} aku yang akhirnya konsisten", "words": 8, "lines": 2, "position": "top", "style": "white_box_black_text", "sizeRel": 0.045, "emoji": false } },
+      { "index": 2, "role": "context", "imageType": "lifestyle_no_product", "personVisible": false, "faceVisible": false, "productVisible": false, "scene": "slightly messy bathroom sink before the routine", "framing": "rear camera", "lighting": "lamp", "text": { "content": "meja wastafel aku sebelum mulai", "pattern": "situasi sebelum rutinitas", "words": 6, "lines": 2, "position": "bottom", "style": "white_box_black_text", "sizeRel": 0.04, "emoji": false } },
+      { "index": 3, "role": "routine_step", "imageType": "pov_hands", "personVisible": true, "faceVisible": false, "productVisible": false, "scene": "hands washing face at the sink, no product jar", "framing": "rear camera close on hands", "lighting": "bathroom lamp", "text": { "content": "step 1: cuci muka dulu", "pattern": "step 1: {langkah}", "words": 5, "lines": 1, "position": "bottom", "style": "white_box_black_text", "sizeRel": 0.042, "emoji": false } },
+      { "index": 4, "role": "routine_step", "imageType": "pov_hands", "personVisible": true, "faceVisible": false, "productVisible": true, "scene": "hands swipe the product the way the listing says", "framing": "rear camera close", "lighting": "bathroom lamp", "text": { "content": "step 2: swipe sisi timbul, lalu yang halus", "pattern": "step 2: {cara pakai}", "words": 8, "lines": 2, "position": "bottom", "style": "white_box_black_text", "sizeRel": 0.04, "emoji": false } },
+      { "index": 5, "role": "routine_step", "imageType": "product_in_context", "personVisible": false, "faceVisible": false, "productVisible": true, "scene": "product left on the sink after the swipe", "framing": "rear camera", "lighting": "lamp", "text": { "content": "step 3: tap-tap biar meresap, baru tidur", "pattern": "step 3 plus why the order", "words": 8, "lines": 2, "position": "bottom", "style": "white_box_black_text", "sizeRel": 0.04, "emoji": false } },
+      { "index": 6, "role": "result", "imageType": "mirror", "personVisible": true, "faceVisible": true, "productVisible": true, "scene": "relieved face in a bedroom mirror, product sitting on the shelf behind", "framing": "mirror selfie", "lighting": "lamp", "text": { "content": "gampang diulang karena cuma dua swipe", "pattern": "why the routine is easy to keep", "words": 7, "lines": 2, "position": "bottom", "style": "white_box_black_text", "sizeRel": 0.04, "emoji": false } },
+      { "index": 7, "role": "cta", "imageType": "product_in_context", "personVisible": false, "faceVisible": false, "productVisible": true, "scene": "product stored in its usual spot on the sink", "framing": "rear camera", "lighting": "daylight", "text": { "content": "simpen buat rutinitas kamu", "pattern": "soft save CTA", "words": 4, "lines": 1, "position": "bottom", "style": "white_box_black_text", "sizeRel": 0.044, "emoji": false } }
+    ]
+  }
+}

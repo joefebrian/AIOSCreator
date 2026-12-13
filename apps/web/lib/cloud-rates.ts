@@ -197,6 +197,14 @@ export const RATE_CARDS: RateCard[] = [
     note: "Same rate as I2V. Needs source video.",
   },
   {
+    model: "magi-2",
+    label: "MAGI-2 reference 1080p",
+    provider: "higgsfield",
+    unit: "sec",
+    usd: 0.08,
+    note: "Higgsfield sand/magi-2 reference-to-video list, Dec 2026. Generated audio is included. Failed jobs are not billed.",
+  },
+  {
     model: "kling-3-0-std",
     label: "Kling 3.0 Standard I2V",
     provider: "higgsfield",

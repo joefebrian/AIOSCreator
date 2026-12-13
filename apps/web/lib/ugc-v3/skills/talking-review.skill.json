@@ -1,0 +1,80 @@
+{
+  "id": "talking-review",
+  "version": 1,
+  "name": "Talking review",
+  "legacyTypeIds": ["T03", "T07"],
+  "faceVisible": "yes",
+  "requiredAssets": ["creator", "product_front", "voice_master"],
+  "shotGrammar": [
+    {
+      "role": "hook",
+      "shotType": "selfie_talking",
+      "action": "talks to the lens, {product} just entering frame",
+      "durationSec": [2, 3],
+      "keyframe": "plate",
+      "speech": "creator"
+    },
+    {
+      "role": "discovery",
+      "shotType": "selfie_talking",
+      "action": "lifts {product} close to the lens, label facing camera, glances at it then back",
+      "durationSec": [3, 5],
+      "keyframe": "plate",
+      "speech": "creator"
+    },
+    {
+      "role": "detail",
+      "shotType": "macro_detail",
+      "action": "holds {product} so the label fills the frame",
+      "durationSec": [2, 3],
+      "keyframe": "plate",
+      "speech": "voiceover",
+      "optional": true
+    },
+    {
+      "role": "proof",
+      "shotType": "selfie_talking",
+      "action": "says one confirmed fact and a sensory reaction while holding {product}",
+      "durationSec": [4, 8],
+      "keyframe": "plate",
+      "speech": "creator"
+    },
+    {
+      "role": "cta",
+      "shotType": "selfie_talking",
+      "action": "lowers {product} and talks to the lens, no price",
+      "durationSec": [2, 3],
+      "keyframe": "plate",
+      "speech": "creator"
+    }
+  ],
+  "promptBlocks": {
+    "device": "smartphone front camera, arm's length, slightly above eye level",
+    "setting": "a real bedroom, unmade bed, on the side table: only a phone charger",
+    "performance": "talks to the lens like a video call, half-smile, one pause",
+    "style": "raw phone footage, pores, mixed lamp and window light",
+    "negatives": ["cinematic", "studio lighting", "bokeh", "color graded", "smooth plastic skin", "extra fingers", "distorted text", "watermark", "subtitles", "logo"]
+  },
+  "script": {
+    "hookMechanisms": ["secret", "sensory"],
+    "register": ["gue/lu"],
+    "wordsPerSec": [2.2, 3.2],
+    "rules": ["one pause", "no price", "confirmed facts only", "video duration must cover the voice master"]
+  },
+  "edit": { "jumpCutPauseMs": 250, "punchIn": true, "captions": "word", "textHook": true, "music": "low" },
+  "qc": { "faceSim": true, "productSim": true, "ocrLabel": true, "lipSync": true, "objectPermanence": false },
+  "knownFailures": [
+    {
+      "symptom": "A 12s plate take with a 12.88s voice dropped the ending. WER was 0.281. Heard tail was 'hii hidung gue gue swipe 2 sisi'.",
+      "fix": "Make the take at least as long as the voice master. The 14s retake of the same plate and voice scored WER 0.125 and face sim 0.826."
+    },
+    {
+      "symptom": "first_frame plus reference_audio was rejected: first_frame cannot be combined with other media types except last_frame.",
+      "fix": "Talking shots stay on plate mode. Do not use first_last when the mouth has to follow the voice."
+    },
+    {
+      "symptom": "Qwen plate kept the face (0.891) and the word medicube, but the small label lines garbled and the outfit became a white bodysuit.",
+      "fix": "Name the shirt in the plate prompt. Treat small label lines as soft. Seedream scored 0.761 and also garbled the small lines."
+    }
+  ]
+}

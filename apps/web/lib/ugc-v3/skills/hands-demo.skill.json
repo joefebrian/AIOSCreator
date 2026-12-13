@@ -1,0 +1,72 @@
+{
+  "id": "hands-demo",
+  "version": 1,
+  "name": "Hands demo",
+  "legacyTypeIds": ["F10", "F13", "T13"],
+  "faceVisible": "no",
+  "requiredAssets": ["product_front", "voice_master"],
+  "shotGrammar": [
+    {
+      "role": "hook",
+      "shotType": "pov_hands",
+      "action": "brings {product} into frame from below",
+      "durationSec": [3, 4],
+      "keyframe": "plate",
+      "speech": "voiceover"
+    },
+    {
+      "role": "demo",
+      "shotType": "pov_hands",
+      "action": "rotates {product} and points at one label detail",
+      "durationSec": [3, 4],
+      "keyframe": "plate",
+      "speech": "voiceover"
+    },
+    {
+      "role": "demo",
+      "shotType": "pov_hands",
+      "action": "opens the lid and lifts one pad out of {product}",
+      "durationSec": [3, 4],
+      "keyframe": "plate",
+      "speech": "voiceover"
+    },
+    {
+      "role": "detail",
+      "shotType": "macro_detail",
+      "action": "shows the pad texture on a fingertip",
+      "durationSec": [2, 3],
+      "keyframe": "none",
+      "speech": "silent",
+      "optional": true
+    }
+  ],
+  "promptBlocks": {
+    "device": "smartphone rear camera, close to the hands, face out of frame",
+    "setting": "bathroom counter. On the counter: only the jar, a folded towel, and a faucet",
+    "performance": "adult hands, one action",
+    "style": "raw phone footage",
+    "negatives": ["cinematic", "studio lighting", "extra fingers", "distorted text", "watermark", "subtitles", "face in frame"]
+  },
+  "script": {
+    "hookMechanisms": ["demo"],
+    "register": ["gue/lu"],
+    "wordsPerSec": [2.2, 3.2],
+    "rules": ["one action per take", "slice the voice master to the take length"]
+  },
+  "edit": { "jumpCutPauseMs": 250, "punchIn": false, "captions": "phrase", "textHook": true, "music": "none" },
+  "qc": { "faceSim": false, "productSim": true, "ocrLabel": true, "lipSync": false, "objectPermanence": true },
+  "knownFailures": [
+    {
+      "symptom": "One 5s take that was asked to do several hand actions lost the face and mixed the motion. The old hands-demo bake-off had no detectable face on three frames.",
+      "fix": "One action per 3–4s take. The three Wan std takes matched their voice slices at WER 0."
+    },
+    {
+      "symptom": "Lengan muncul di cermin.",
+      "fix": "Prompt mirror out of frame, or frame the counter so the mirror is not in shot."
+    },
+    {
+      "symptom": "Small print under the medicube word still drifts (Allantoin, weight).",
+      "fix": "Do not require the small lines. The word medicube and ZERO PORE PAD were readable on all three frames."
+    }
+  ]
+}

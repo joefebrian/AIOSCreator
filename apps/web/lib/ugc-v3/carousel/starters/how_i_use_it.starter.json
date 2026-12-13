@@ -1,0 +1,27 @@
+{
+  "id": "how_i_use_it",
+  "name": "3 cara aku pakai",
+  "why": "Tiga cara pakai yang nyata, yang ketiga paling sering, tanpa klaim hasil.",
+  "bestFor": ["utility", "daily", "on-the-go"],
+  "legacyTypeIds": ["F10"],
+  "dna": {
+    "id": "starter-how-i-use-it",
+    "sampleId": "how_i_use_it",
+    "slideCount": 6,
+    "aspect": "4:5",
+    "format": "how_i_use_it",
+    "narrative": "Tiga cara pakai, nomor tiga paling sering.",
+    "language": "id",
+    "register": "aku/kamu",
+    "hook": { "mechanism": "list", "pattern": "3 cara aku pakai {produk}" },
+    "captionPattern": "black_box_white_text",
+    "slides": [
+      { "index": 1, "role": "hook", "imageType": "flatlay", "personVisible": false, "faceVisible": false, "productVisible": true, "scene": "flatlay of the product plus a phone and keys", "framing": "top down", "lighting": "window", "text": { "content": "3 cara aku pakai ini (no. 3 paling sering)", "pattern": "3 ways, third is most used", "words": 9, "lines": 2, "position": "bottom", "style": "black_box_white_text", "sizeRel": 0.04, "emoji": false } },
+      { "index": 2, "role": "point", "imageType": "pov_hands", "personVisible": true, "faceVisible": false, "productVisible": true, "scene": "first real way of using the product at home", "framing": "rear camera", "lighting": "lamp", "text": { "content": "di rumah, habis aktivitas", "pattern": "way 1 plus one reason", "words": 5, "lines": 1, "position": "bottom", "style": "black_box_white_text", "sizeRel": 0.04, "emoji": false } },
+      { "index": 3, "role": "point", "imageType": "product_in_context", "personVisible": false, "faceVisible": false, "productVisible": true, "scene": "second way, product on a desk", "framing": "rear camera", "lighting": "daylight", "text": { "content": "di meja, biar gampang diambil", "pattern": "way 2", "words": 6, "lines": 1, "position": "bottom", "style": "black_box_white_text", "sizeRel": 0.04, "emoji": false } },
+      { "index": 4, "role": "point", "imageType": "product_in_context", "personVisible": false, "faceVisible": false, "productVisible": true, "scene": "product in a tote bag for on the go", "framing": "rear camera", "lighting": "daylight", "text": { "content": "di tas, ini yang paling sering", "pattern": "way 3 on the go", "words": 7, "lines": 2, "position": "bottom", "style": "black_box_white_text", "sizeRel": 0.04, "emoji": false } },
+      { "index": 5, "role": "proof", "imageType": "flatlay", "personVisible": false, "faceVisible": false, "productVisible": true, "scene": "close detail of the product that matches a confirmed fact", "framing": "macro", "lighting": "window", "text": { "content": "fakta dari kemasan, bukan janji", "pattern": "one confirmed fact", "words": 6, "lines": 2, "position": "bottom", "style": "black_box_white_text", "sizeRel": 0.04, "emoji": false } },
+      { "index": 6, "role": "cta", "imageType": "selfie", "personVisible": true, "faceVisible": true, "productVisible": false, "scene": "casual selfie", "framing": "front camera", "lighting": "window", "text": { "content": "kamu paling butuh yang nomor berapa?", "pattern": "which number", "words": 6, "lines": 2, "position": "bottom", "style": "black_box_white_text", "sizeRel": 0.042, "emoji": false } }
+    ]
+  }
+}

@@ -15,7 +15,9 @@ const nextConfig: NextConfig = {
   },
   async redirects() {
     return [
-      { source: "/content", destination: "/create/ugc-factory", permanent: false },
+      { source: "/content", destination: "/create/ugc", permanent: false },
+      { source: "/create/ugc-factory", destination: "/create/ugc", permanent: false },
+      { source: "/create/ugc-generator/carousel", destination: "/create/ugc?tab=carousel", permanent: false },
       { source: "/research", destination: "/intelligence/research", permanent: false },
       { source: "/production", destination: "/create/motion", permanent: false },
       { source: "/distribute", destination: "/distribute/calendar", permanent: false },

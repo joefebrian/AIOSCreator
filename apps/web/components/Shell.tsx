@@ -46,8 +46,7 @@ const GROUPS: { label: string; items: { href: string; label: string }[] }[] = [
   {
     label: "UGC Generator",
     items: [
-      { href: "/create/ugc-factory", label: "UGC Factory" },
-      { href: "/create/ugc-generator/carousel", label: "UGC Carousel" },
+      { href: "/create/ugc", label: "UGC Factory" },
       { href: "/create/ugc-generator/fashion", label: "Fashion Motion" },
     ],
   },
@@ -160,7 +159,7 @@ function NavLinks({
 export function Shell({ children }: { children: React.ReactNode }) {
   const path = usePathname();
   const studio = path.startsWith("/create/studio");
-  const factory = path.startsWith("/create/ugc-factory") || path.startsWith("/create/ugc-generator");
+  const factory = path.startsWith("/create/ugc");
   const productCatalog = path === "/commerce/products";
   const affiliatePrograms = path === "/commerce/programs";
   const campaigns = path === "/commerce/campaigns";

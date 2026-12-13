@@ -1,0 +1,99 @@
+{
+  "at": "2026-12-12T03:22:33.183Z",
+  "note": "edge-tts websocket failed. The voice file is an existing factory clip, 3.12s. Face pass threshold 0.55 is the PRD target and was not measured: insightface 2.1 aborts on import, and 0.7.3 needs MSVC.",
+  "rows": [
+    {
+      "scene": "talking-review",
+      "slotId": "wan-prime",
+      "status": "ok",
+      "file": "C:\\Users\\USER\\Grok\\apps\\AIOSCreator\\data\\media\\ugc-v3\\bakeoff\\talking-review-wan-prime.mp4",
+      "providerJobId": "f043fe2f-dddc-4746-979f-a971b8498472",
+      "costUsd": 0.7,
+      "resolution": "720P",
+      "audioStream": true,
+      "face": {
+        "available": false,
+        "cosine": null,
+        "note": "insightface is not installed (ModuleNotFoundError)",
+        "pass": false
+      },
+      "ms": 68157
+    },
+    {
+      "scene": "talking-review",
+      "slotId": "seedance-2-5",
+      "status": "error",
+      "error": "The request failed because the input image 'content[1]' may contain real person. Request id: 021797045584070c305af2c12e62e554ff5b6f08b2a8ff74d5c67",
+      "ms": 8090
+    },
+    {
+      "scene": "talking-review",
+      "slotId": "magi-2",
+      "status": "error",
+      "error": "{\"detail\":\"model_unavailable\"}",
+      "ms": 3537
+    },
+    {
+      "scene": "unbox",
+      "slotId": "wan-prime",
+      "status": "ok",
+      "file": "C:\\Users\\USER\\Grok\\apps\\AIOSCreator\\data\\media\\ugc-v3\\bakeoff\\unbox-wan-prime.mp4",
+      "providerJobId": "9d562786-c8aa-4bd6-8630-4f1a554170d4",
+      "costUsd": 0.7,
+      "resolution": "720P",
+      "audioStream": true,
+      "face": {
+        "available": false,
+        "cosine": null,
+        "note": "insightface is not installed (ModuleNotFoundError)",
+        "pass": false
+      },
+      "ms": 72601
+    },
+    {
+      "scene": "unbox",
+      "slotId": "seedance-2-5",
+      "status": "error",
+      "error": "The request failed because the input image 'content[1]' may contain real person. Request id: 0217970456681260d9bd7330cfa68208494cd13d7460bba4f4aca",
+      "ms": 8566
+    },
+    {
+      "scene": "unbox",
+      "slotId": "magi-2",
+      "status": "error",
+      "error": "{\"detail\":\"model_unavailable\"}",
+      "ms": 3584
+    },
+    {
+      "scene": "hands-demo",
+      "slotId": "wan-prime",
+      "status": "ok",
+      "file": "C:\\Users\\USER\\Grok\\apps\\AIOSCreator\\data\\media\\ugc-v3\\bakeoff\\hands-demo-wan-prime.mp4",
+      "providerJobId": "41282998-123e-411b-83d0-adc2a4ef31f6",
+      "costUsd": 0.7,
+      "resolution": "720P",
+      "audioStream": true,
+      "face": {
+        "available": false,
+        "cosine": null,
+        "note": "face sim returned no JSON",
+        "pass": false
+      },
+      "ms": 60799
+    },
+    {
+      "scene": "hands-demo",
+      "slotId": "seedance-2-5",
+      "status": "error",
+      "error": "The request failed because the input image 'content[1]' may contain real person. Request id: 021797045742585b60c2cebbbed8b1cc7b57b46439bb32bc7b9ac",
+      "ms": 9686
+    },
+    {
+      "scene": "hands-demo",
+      "slotId": "magi-2",
+      "status": "error",
+      "error": "{\"detail\":\"model_unavailable\"}",
+      "ms": 3853
+    }
+  ]
+}
