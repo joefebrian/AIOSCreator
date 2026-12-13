@@ -45,7 +45,7 @@ Built for a **single-owner RTX box** (reference: RTX 3060 12GB). ComfyUI is the 
 
 ### Commerce
 - **Products** — import listing URL or add SKU by hand. Photos saved to disk so Comfy can use them. Search, category, price, Amazon associate tag, localize remote images.
-- **Affiliate video** lives on the **character workspace**, not Faceless VO.
+- **Affiliate destinations** connect reviewed SKU variants and tracking URLs to each market. Unconfirmed offers export as link-free drafts.
 - Programs / Campaigns are stubs that point back at the catalog.
 
 ### Create
@@ -53,7 +53,7 @@ Built for a **single-owner RTX box** (reference: RTX 3060 12GB). ComfyUI is the 
 - **AI Studio** — product hub: on-model (character + SKU), faceless pack, mixed keroyok. Save/load workflows, Autoflow, camera presets.
 - **MotionControl** — still → clip. Engine picker first.
 - **ShortDrama** — Script → Board → Generate → Export (one shot at a time).
-- **Faceless VO** — UGC Factory scripts; VoiceStudio TTS when the local server is up.
+- **[UGC Factory](docs/ugc-factory-v3/MARKET_STUDIO.md)** — create video and carousel variants for seven markets. Follow a reference, localize a script, edit footage or export photo slides. Review the cost and download results by country.
 
 ### Character workspace (image + video)
 Ready: Generate image, Edit image, Affiliate video, Image to video, Complete set.  
