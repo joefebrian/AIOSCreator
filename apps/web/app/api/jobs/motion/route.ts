@@ -13,6 +13,8 @@ import { motionFrameCount } from "@/lib/motion";
 import { menuAsset } from "@/lib/media-menu";
 import { mediaUrlToPath, motionFile } from "@/lib/paths";
 import { getCharacter } from "@/lib/characters";
+import { getDrama } from "@/lib/drama";
+import { isMinorLook } from "@/lib/character-types";
 import { marketRegionLine, productMarketId } from "@/lib/markets";
 import { getProduct } from "@/lib/products";
 import { assertSpendAllowed, SpendCapError } from "@/lib/spend-cap";
@@ -23,6 +25,7 @@ export const maxDuration = 1800;
 
 export async function POST(req: Request) {
   const body = (await req.json().catch(() => ({}))) as {
+    dramaId?: string;
     imageUrl?: string;
     extraUrls?: string[];
     motionUrl?: string;
@@ -44,9 +47,16 @@ export async function POST(req: Request) {
     return NextResponse.json({ error: "engineId required for character workspace" }, { status: 400 });
   }
   let promptBody = body.prompt || "";
-  const characterId = body.characterId?.trim() || "";
-  const productId = body.productId?.trim() || "";
-  if (characterId) {
+  const drama = body.dramaId ? getDrama(body.dramaId) : undefined;
+  if (body.dramaId && !drama) return NextResponse.json({ error: "Proyek tidak ditemukan." }, { status: 404 });
+  const characterId = (drama ? drama.characterId : body.characterId?.trim()) || "";
+  const productId = (drama ? drama.story?.productId : body.productId?.trim()) || "";
+  if (drama?.story && characterId) {
+    const actor = getCharacter(characterId);
+    if (!actor || isMinorLook(actor.look) || !actor.markets?.includes(drama.story.market)) {
+      return NextResponse.json({ error: "Periksa izin pemeran untuk negara ini." }, { status: 400 });
+    }
+  } else if (characterId) {
     const character = getCharacter(characterId);
     const product = productId ? getProduct(productId) : undefined;
     const productMarket = product ? productMarketId(product) : "";
@@ -89,8 +99,8 @@ export async function POST(req: Request) {
     updatedAt: now,
     model: engine.id,
     provider: engine.id === "seedance-2-5" || engine.id === "seedance-2-5-extend" ? "byteplus" : route?.provider || "comfy",
-    characterId: body.characterId?.trim() || undefined,
-    productId: body.productId?.trim() || undefined,
+    characterId: characterId || undefined,
+    productId: productId || undefined,
     source: body.source === "studio" || body.nodeId ? "studio" : body.source === "ugc-factory" ? "ugc-factory" : body.source,
     nodeId: body.nodeId?.trim() || undefined,
   };
@@ -104,6 +114,13 @@ export async function POST(req: Request) {
   const extraPaths = (Array.isArray(body.extraUrls) ? body.extraUrls : [])
     .map((u) => (typeof u === "string" && u.startsWith("/api/media/") ? mediaUrlToPath(u) : ""))
     .filter((p) => p && p !== src && fs.existsSync(p));
+  // A product or location must never be enrolled as a virtual portrait.
+  const objectPaths = drama?.assets.filter((a) => a.kind !== "character" && a.imageUrl)
+    .map((a) => mediaUrlToPath(a.imageUrl!));
+  if (drama && extraPaths.length !== (body.extraUrls?.length || 0)) {
+    updateJob(job.id, { status: "failed", error: "Referensi drama tidak tersedia." });
+    return NextResponse.json({ error: "Referensi drama tidak tersedia. Periksa foto dan storyboard." }, { status: 400 });
+  }
   const mot = body.motionUrl
     ? body.motionUrl.startsWith("/api/media/")
       ? mediaUrlToPath(body.motionUrl)
@@ -194,7 +211,7 @@ export async function POST(req: Request) {
         fs.writeFileSync(dest, buffer);
       } else if (engineId === "seedance-2-5-extend") {
         if (!mot || !fs.existsSync(mot)) throw new Error("Seedance Extend needs a source video (previous clip).");
-        const buffer = await byteplusSeedanceClip({ stillPath: src, videoPath: mot, prompt: prompt || "", seconds: durationSec });
+        const buffer = await byteplusSeedanceClip({ stillPath: src, videoPath: mot, extraPaths: drama ? extraPaths : undefined, objectPaths, prompt: prompt || "", seconds: durationSec });
         fs.writeFileSync(dest, buffer);
       } else if (engineId === "kling-3-0-std") {
         try {
@@ -202,18 +219,18 @@ export async function POST(req: Request) {
           fs.writeFileSync(dest, buffer);
         } catch (err) {
           const msg = err instanceof Error ? err.message : String(err);
-          if (!/\bnsfw\b|safety|sexual|inappropriate|content policy|green net/i.test(msg)) throw err;
+          if (drama || !/\bnsfw\b|safety|sexual|inappropriate|content policy|green net/i.test(msg)) throw err;
           updateJob(jobId, { progress: "Cloud safety — Grok Imagine Video…" });
           const buffer = await grokImagineVideoI2V(src, prompt || "", durationSec);
           fs.writeFileSync(dest, buffer);
         }
       } else if (engineId === "seedance-2-5") {
         try {
-          const buffer = await byteplusSeedanceClip({ stillPath: src, extraPaths, prompt: prompt || "", seconds: durationSec });
+          const buffer = await byteplusSeedanceClip({ stillPath: src, extraPaths, objectPaths, prompt: prompt || "", seconds: durationSec });
           fs.writeFileSync(dest, buffer);
         } catch (err) {
           const msg = err instanceof Error ? err.message : String(err);
-          if (!/\bnsfw\b|safety|sexual|inappropriate|content policy|green net/i.test(msg)) throw err;
+          if (drama || !/\bnsfw\b|safety|sexual|inappropriate|content policy|green net/i.test(msg)) throw err;
           updateJob(jobId, { progress: "Cloud safety — Grok Imagine Video…" });
           const buffer = await grokImagineVideoI2V(src, prompt || "", durationSec);
           fs.writeFileSync(dest, buffer);
@@ -224,7 +241,7 @@ export async function POST(req: Request) {
           fs.writeFileSync(dest, buffer);
         } catch (err) {
           const msg = err instanceof Error ? err.message : String(err);
-          if (!/\bnsfw\b|safety|sexual|inappropriate|content policy|green net/i.test(msg)) throw err;
+          if (drama || !/\bnsfw\b|safety|sexual|inappropriate|content policy|green net/i.test(msg)) throw err;
           updateJob(jobId, { progress: "Cloud safety — Grok Imagine Video…" });
           const buffer = await grokImagineVideoI2V(src, prompt || "", durationSec);
           fs.writeFileSync(dest, buffer);
@@ -240,6 +257,7 @@ export async function POST(req: Request) {
             prompt: prompt || "Natural motion, photoreal, 9:16.",
             stillPath: src,
             extraStillPaths: extraPaths,
+            referenceImagePaths: drama && extraPaths.length ? [src, ...extraPaths] : undefined,
             videoUrl,
             durationSec,
             sound,
@@ -251,7 +269,7 @@ export async function POST(req: Request) {
           fs.writeFileSync(dest, buffer);
         } catch (err) {
           const msg = err instanceof Error ? err.message : String(err);
-          if (!/\bnsfw\b|safety|sexual|inappropriate|content policy|green net/i.test(msg)) throw err;
+          if (drama || !/\bnsfw\b|safety|sexual|inappropriate|content policy|green net/i.test(msg)) throw err;
           updateJob(jobId, { progress: "Wan safety — Grok Imagine Video…" });
           const buffer = await grokImagineVideoI2V(src, prompt || "", durationSec);
           fs.writeFileSync(dest, buffer);

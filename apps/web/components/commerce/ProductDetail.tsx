@@ -1,11 +1,12 @@
 "use client";
 
 import Link from "next/link";
-import { useEffect, useRef, useState, type FormEvent } from "react";
+import { useRouter } from "next/navigation";
+import { useCallback, useEffect, useRef, useState, type FormEvent } from "react";
+import { CatalogImage } from "./ProductGallery";
 import { Btn, inputClass } from "@/components/ui";
 import { affiliateCopyTarget } from "@/lib/affiliate-copy";
 import { listingMatchStatus, variantSelectionId } from "@/lib/shopee-affiliate-link";
-import { thumbSrc } from "@/lib/media-url";
 import { cn } from "@/lib/cn";
 import { CommercialContextPicker, type CommercialSelection } from "./CommercialContextPicker";
 import { FactReview } from "./FactReview";
@@ -152,6 +153,8 @@ function AffiliateActions({
   );
 }
 
+type MarketMode = "" | "listing" | "affiliate" | "manage";
+
 export function ProductDetail({
   productId,
   title,
@@ -160,6 +163,7 @@ export function ProductDetail({
   instagramUsername,
   brandedMatches,
   openReferences,
+  onPhoto,
   onBrand,
   onBack,
 }: {
@@ -170,13 +174,15 @@ export function ProductDetail({
   instagramUsername?: string;
   brandedMatches?: BrandMatch | null;
   openReferences?: boolean;
+  onPhoto?: (url?: string) => void;
   onBrand?: (brand: string) => void;
   onBack: () => void;
 }) {
+  const router = useRouter();
   const [catalog, setCatalog] = useState<Catalog | null>(null);
-  const [tab, setTab] = useState<(typeof TABS)[number][0]>("overview");
-  const [rowEditor, setRowEditor] = useState<{ marketId: string; mode: "listing" | "affiliate" | "scroll" } | null>(null);
-  const [expandedMarket, setExpandedMarket] = useState("");
+  const [tab, setTab] = useState<(typeof TABS)[number][0]>(() =>
+    openReferences ? "facts" : typeof window !== "undefined" && new URLSearchParams(location.search).get("tab") === "markets" ? "markets" : "overview");
+  const [rowEditor, setRowEditor] = useState<{ marketId: string; mode: MarketMode | "scroll" } | null>(null);
   const [error, setError] = useState("");
   const [notice, setNotice] = useState("");
   const [busy, setBusy] = useState(false);
@@ -196,51 +202,41 @@ export function ProductDetail({
   const [copiedMarket, setCopiedMarket] = useState("");
   const [manualCopy, setManualCopy] = useState<{ market: string; url: string } | null>(null);
   const [composeReference, setComposeReference] = useState(false);
-  const [factsPane, setFactsPane] = useState<"media" | "ugc" | "campaigns">("media");
-  const [factsRequest, setFactsRequest] = useState(0);
+  const [factsPane, setFactsPane] = useState<"media" | "ugc" | "campaigns">(openReferences ? "ugc" : "media");
+  const [factsRequest, setFactsRequest] = useState(openReferences ? 1 : 0);
   const [productions, setProductions] = useState<Production[]>([]);
   const referenceMarket = productions.find((row) => !row.planApprovedAt)?.market || productions[0]?.market || "";
   const referenceLocale = productions.find((row) => row.market === referenceMarket)?.locale || productions[0]?.locale || "";
 
-  async function load() {
-    const res = await fetch("/api/commerce/catalog");
-    const json = (await res.json()) as Catalog;
-    setCatalog(json);
-    const sku = json.skus.find((row) => row.legacyProductId === productId);
-    if (sku) setName(sku.shortName);
-    const factory = await fetch("/api/ugc-factory/v2");
-    const board = await factory.json();
-    const factorySkus = ((board.skus || []) as FactorySku[]).filter((row) => row.catalogProductId === productId).map((row) => row.id);
-    setProductions(((board.productions || []) as Production[]).filter((row) => factorySkus.includes(row.skuId)));
-  }
-
-  useEffect(() => {
-    void load();
+  const load = useCallback((signal?: AbortSignal) => {
+    const catalog = fetch("/api/commerce/catalog", { signal }).then(async (res) => {
+      if (!res.ok) throw new Error("Gagal memuat data produk.");
+      const json = (await res.json()) as Catalog;
+      setCatalog(json);
+      const sku = json.skus.find((row) => row.legacyProductId === productId);
+      if (sku) setName(sku.shortName);
+    });
+    const productions = fetch("/api/ugc-factory/v2", { signal }).then(async (res) => {
+      if (!res.ok) throw new Error("Gagal memuat riwayat produksi.");
+      const board = await res.json();
+      const factorySkus = ((board.skus || []) as FactorySku[]).filter((row) => row.catalogProductId === productId).map((row) => row.id);
+      setProductions(((board.productions || []) as Production[]).filter((row) => factorySkus.includes(row.skuId)));
+    });
+    return Promise.all([catalog, productions]).catch((err) => {
+      if (!signal?.aborted) setError(err.message);
+    });
   }, [productId]);
 
   useEffect(() => {
-    setBrandValue(brand || "");
-    setEditingBrand(false);
-    setBrandError("");
-  }, [productId, brand]);
-
-  useEffect(() => {
-    if (openReferences) return;
-    setTab(new URLSearchParams(location.search).get("tab") === "markets" ? "markets" : "overview");
-  }, [productId, openReferences]);
-
-  useEffect(() => {
-    if (!openReferences) return;
-    setFactsPane("ugc");
-    setFactsRequest((value) => value + 1);
-    setTab("facts");
-    setComposeReference(false);
-  }, [productId, openReferences]);
+    const abort = new AbortController();
+    void load(abort.signal);
+    return () => abort.abort();
+  }, [load]);
 
   useEffect(() => {
     function onKey(event: KeyboardEvent) {
       if (event.key !== "Escape") return;
-      if (document.querySelector("[data-preview-drawer]")) return;
+      if (document.querySelector("[data-preview-drawer],dialog[open]")) return;
       const tag = (event.target as HTMLElement | null)?.tagName;
       if (tag === "INPUT" || tag === "TEXTAREA" || tag === "SELECT") return;
       if (creating) {
@@ -304,7 +300,7 @@ export function ProductDetail({
       });
       const json = await res.json();
       if (!res.ok) throw new Error(json.error || "Could not save the draft");
-      window.location.href = `/create/ugc-factory?production=${json.production.id}`;
+      router.push("/create/ugc?production=" + encodeURIComponent(json.production.id));
     } catch (err) {
       setError(err instanceof Error ? err.message : String(err));
       setBusy(false);
@@ -401,18 +397,20 @@ export function ProductDetail({
       <header className="sticky top-0 z-20 -mx-4 border-b border-[#E6E8EE] bg-[#F3F4F8]/95 px-4 py-3 backdrop-blur md:-mx-8 md:px-8">
         <div className="flex flex-wrap items-center gap-3">
           <div className="flex min-w-0 flex-1 items-center gap-3">
-            <div className="grid h-14 w-14 shrink-0 place-items-center overflow-hidden rounded-xl bg-white">
-              {image ? <img src={thumbSrc(image, 160)} alt="" className="h-full w-full object-cover" /> : <span className="text-[10px] text-[#9CA3AF]">No photo</span>}
-            </div>
+            <button type="button" aria-label="Kelola foto" onClick={() => onPhoto?.(image)} className="h-16 w-16 shrink-0 overflow-hidden rounded-xl bg-white hover:ring-2 hover:ring-violet-400">
+              <CatalogImage src={image} name={title} size={160} />
+            </button>
             <div className="min-w-0">
               <p className="text-[11px] font-semibold text-[#6B7280]">{sku ? sku.category || "Uncategorized" : ""}</p>
               <h1 className="truncate text-lg font-black tracking-tight">{sku ? savedName : title}</h1>
               <p className="truncate text-[12px] text-[#6B7280]">{sku ? `${sku.variantProvisional ? "Variant not reviewed" : "Variant reviewed"}${sku.modelId ? ` · ${sku.modelId}` : ""}` : ""}</p>
             </div>
           </div>
-          <div className="flex shrink-0 items-center gap-3">
+          <div className="flex flex-wrap items-center gap-3">
             <button type="button" className="text-[12px] font-semibold text-[#652DFF]" onClick={onBack} data-back-products>Products</button>
             <button className="text-xs font-semibold text-[#652DFF]" onClick={() => { setCreating(true); setTab("overview"); }}>Advanced</button>
+            <button type="button" className="text-xs font-semibold text-[#652DFF]" onClick={() => onPhoto?.()}>Foto</button>
+            <Link className="text-xs font-semibold text-[#652DFF]" href={"/create/short-drama?product=" + encodeURIComponent(productId)}>Short Drama</Link>
             <Link className="rounded-lg bg-[#652DFF] px-4 py-2 text-sm font-semibold text-white" href={"/create/ugc?product=" + encodeURIComponent(productId)}>Create UGC</Link>
           </div>
         </div>
@@ -470,7 +468,7 @@ export function ProductDetail({
               )}
               <div className="mt-3 text-[13px]" data-brand>
                 <div className="flex items-center justify-between gap-3">
-                  <p><span className="text-[#6B7280]">Brand · </span>{editingBrand ? null : <span data-brand-value>{brandValue.trim() || "Not saved"}</span>}</p>
+                  <p><span className="text-[#6B7280]">Brand · </span>{editingBrand ? null : <span data-brand-value>{brand?.trim() || "Not saved"}</span>}</p>
                   {editingBrand ? null : <button type="button" className="text-[12px] font-semibold text-[#652DFF]" data-edit-brand onClick={() => { setBrandValue(brand || ""); setBrandError(""); setEditingBrand(true); }}>Edit</button>}
                 </div>
                 {editingBrand ? (
@@ -539,7 +537,7 @@ export function ProductDetail({
             {media.length ? (
               <div className="mt-2 flex gap-2 overflow-x-auto">
                 {media.slice(0, 8).map((item) => item.url.startsWith("/api/media/") && !/\.(mp4|webm|mov)(\?|$)/i.test(item.url)
-                  ? <img key={item.id} src={thumbSrc(item.url, 96)} alt="" className="h-14 w-14 shrink-0 rounded-lg object-cover" />
+                  ? <button key={item.id} type="button" className="h-16 w-16 shrink-0 overflow-hidden rounded-lg" onClick={() => onPhoto?.(item.url)}><CatalogImage name={title} src={item.url} size={160} /></button>
                   : <span key={item.id} className="grid h-14 w-14 shrink-0 place-items-center rounded-lg bg-[#F3F4F8] text-[10px] text-[#6B7280]">{/\.(mp4|webm|mov)(\?|$)/i.test(item.url) ? "Video" : "Link"}</span>)}
               </div>
             ) : <p className="mt-2 text-[12px] text-[#6B7280]">No media stored.</p>}
@@ -593,21 +591,19 @@ export function ProductDetail({
             <tbody>
           {(catalog?.markets || []).map((market) => (
             <MarketCard
-              key={market.id}
+              key={sku.id + ":" + market.id}
               market={market}
-              skuId={sku.id}
               listings={listings.filter((row) => row.market === market.id)}
               destinations={catalog?.destinations || []}
               snapshots={catalog?.listingSnapshots || []}
               localNames={(catalog?.localNames || []).filter((row) => row.skuId === sku.id && row.market === market.id)}
-              productName={savedName || title}
               accounts={(catalog?.accounts || []).filter((row) => row.market === market.id && row.configured)}
               preferences={(catalog?.preferences || []).filter((row) => row.skuId === sku.id && row.market === market.id)}
               suggestions={catalog?.trackedSuggestions || {}}
-              openMode={rowEditor?.marketId === market.id ? rowEditor.mode : ""}
-              onOpenHandled={() => setRowEditor(null)}
-              expanded={expandedMarket === market.id}
-              onExpand={() => setExpandedMarket((current) => current === market.id ? current : market.id)}
+              mode={rowEditor?.marketId === market.id && rowEditor.mode !== "scroll" ? rowEditor.mode : ""}
+              scrollToRow={rowEditor?.marketId === market.id && rowEditor.mode === "scroll"}
+              setMode={(mode) => setRowEditor((prev) => mode ? { marketId: market.id, mode }
+                : prev?.marketId === market.id ? null : prev)}
               copyTarget={copyTarget(market.id)}
               copied={copiedMarket === market.id}
               manualUrl={manualCopy?.market === market.id ? manualCopy.url : ""}
@@ -665,19 +661,16 @@ export function ProductDetail({
 
 function MarketCard({
   market,
-  skuId,
   listings,
   destinations,
   snapshots,
   localNames,
-  productName,
   accounts,
   preferences,
   suggestions,
-  openMode,
-  onOpenHandled,
-  expanded,
-  onExpand,
+  mode,
+  scrollToRow,
+  setMode,
   copied,
   manualUrl,
   onCopy,
@@ -689,19 +682,16 @@ function MarketCard({
   onReview,
 }: {
   market: { id: string; label: string; currency: string; locales?: string[] };
-  skuId: string;
   listings: Listing[];
   destinations: Destination[];
   snapshots: Snapshot[];
   localNames: LocalName[];
-  productName: string;
   accounts: Account[];
   preferences: { skuId: string; market: string; listingId: string }[];
   suggestions: Record<string, string>;
-  openMode: "" | "listing" | "affiliate" | "scroll";
-  onOpenHandled: () => void;
-  expanded: boolean;
-  onExpand: () => void;
+  mode: MarketMode;
+  scrollToRow: boolean;
+  setMode: (mode: MarketMode) => void;
   copyTarget: ReturnType<typeof affiliateCopyTarget>;
   copied: boolean;
   manualUrl: string;
@@ -716,60 +706,32 @@ function MarketCard({
   const preferredId = preferences[0]?.listingId || "";
   const current = listings.find((row) => row.id === preferredId) || listings[0];
   const dest = current ? destinations.filter((row) => row.listingId === current.id).sort((a, b) => b.version - a.version)[0] : null;
-  const [mode, setMode] = useState<"" | "listing" | "affiliate" | "manage">("");
   const [productUrl, setProductUrl] = useState("");
   const [affiliateUrl, setAffiliateUrl] = useState("");
-  const [listingId, setListingId] = useState(current?.id || "");
   const [busy, setBusy] = useState("");
   const [message, setMessage] = useState("");
   const [error, setError] = useState("");
   const [result, setResult] = useState<{ extracted?: boolean; title?: string; image?: string; seller?: string; error?: string; variantQuery?: string } | null>(null);
-  const [note, setNote] = useState(current?.reviewEvidence || "");
+  const [notes, setNotes] = useState<Record<string, string>>({});
+  const note = current ? notes[current.id] ?? current.reviewEvidence ?? "" : "";
+  function setNote(value: string) {
+    if (current) setNotes((prev) => ({ ...prev, [current.id]: value }));
+  }
   const urlRef = useRef<HTMLInputElement | null>(null);
   const cardRef = useRef<HTMLTableRowElement | null>(null);
   const generation = useRef(0);
   const locales = market.locales?.length ? market.locales : [];
   const [locale, setLocale] = useState(locales[0] || "");
-  const [localDraft, setLocalDraft] = useState("");
+  const [draftNames, setDraftNames] = useState<Record<string, string>>({});
+  const localDraft = draftNames[locale] ?? localNames.find((row) => row.locale === locale)?.name ?? "";
+  function setLocalDraft(value: string) {
+    setDraftNames((prev) => ({ ...prev, [locale]: value }));
+  }
   useEffect(() => {
-    generation.current += 1;
-    setProductUrl("");
-    setAffiliateUrl("");
-    setMessage("");
-    setError("");
-    setResult(null);
-    setMode("");
-    setListingId(current?.id || "");
-  }, [market.id, skuId]);
-  useEffect(() => {
-    if (!openMode) return;
-    if (openMode === "listing" || openMode === "affiliate") {
-      onExpand();
-      setMode(openMode);
-      setError("");
-      setMessage("");
-    }
-    cardRef.current?.scrollIntoView({ block: "nearest" });
-    onOpenHandled();
-  }, [openMode]);
-  useEffect(() => {
-    if (!expanded && mode) setMode("");
-  }, [expanded]);
-  useEffect(() => {
-    if (mode === "listing" || mode === "affiliate") {
-      urlRef.current?.focus();
-      cardRef.current?.scrollIntoView({ block: "nearest" });
-    }
-  }, [mode]);
-  useEffect(() => {
-    setListingId(current?.id || "");
-  }, [current?.id]);
-  useEffect(() => {
-    setLocalDraft(localNames.find((row) => row.locale === locale)?.name || "");
-  }, [locale, localNames]);
-  useEffect(() => {
-    setNote(current?.reviewEvidence || "");
-  }, [current?.id, current?.reviewEvidence]);
+    if (mode === "listing" || mode === "affiliate") urlRef.current?.focus();
+    if (scrollToRow || mode) cardRef.current?.scrollIntoView({ block: "nearest" });
+  }, [mode, scrollToRow]);
+  useEffect(() => () => { generation.current += 1; }, []);
   const suggestion = current ? suggestions[current.id] || "" : "";
   const savedUrl = dest?.trackedUrl && /^https?:\/\//i.test(dest.trackedUrl) ? dest.trackedUrl : "";
   const resolvedUrl = !savedUrl && /^https?:\/\//i.test(suggestion) ? suggestion : "";
@@ -787,7 +749,6 @@ function MarketCard({
     return `Product Listing ${index + 1} · ${head}`;
   }
   function openAffiliate() {
-    onExpand();
     setMode("affiliate");
     setAffiliateUrl(savedUrl || resolvedUrl);
     setError("");
@@ -810,8 +771,8 @@ function MarketCard({
           </p>
         ) : <p className="text-[#6B7280]">No listing yet</p>}
         <p className="mt-2 flex flex-wrap gap-4">
-          <button type="button" className="font-semibold text-[#652DFF]" data-add-listing={market.id} onClick={() => { onExpand(); setMode("listing"); setProductUrl(""); setError(""); setMessage(""); }}>Add product URL</button>
-          <button type="button" className="font-semibold text-[#652DFF]" data-manage-links={market.id} onClick={() => { onExpand(); setMode(mode === "manage" ? "" : "manage"); }}>Details</button>
+          <button type="button" className="font-semibold text-[#652DFF]" data-add-listing={market.id} onClick={() => { setMode("listing"); setProductUrl(""); setError(""); setMessage(""); }}>Add product URL</button>
+          <button type="button" className="font-semibold text-[#652DFF]" data-manage-links={market.id} onClick={() => { setMode(mode === "manage" ? "" : "manage"); }}>Details</button>
         </p>
       </td>
       <td>
@@ -901,7 +862,14 @@ function MarketCard({
             <div className="grid items-start gap-6 text-sm md:grid-cols-2" data-manage-panel={market.id}>
               <div>
                 <p className="font-semibold">{market.label} details</p>
-                <form className="mt-3 grid max-w-md gap-2" onSubmit={(event) => { event.preventDefault(); void onSaveLocal(locale, localDraft); }}>
+                <form className="mt-3 grid max-w-md gap-2" onSubmit={(event) => { event.preventDefault(); void onSaveLocal(locale, localDraft).then((saved) => {
+                  if (saved) setDraftNames((prev) => {
+                    if (prev[locale] !== localDraft) return prev;
+                    const next = { ...prev };
+                    delete next[locale];
+                    return next;
+                  });
+                }); }}>
                   <label className="font-semibold">Local product name
                     <input className={inputClass + " mt-1 text-sm"} value={localDraft} aria-label={`${market.id} local name`} placeholder="Uses the product name when blank" onChange={(event) => setLocalDraft(event.target.value)} />
                   </label>

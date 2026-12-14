@@ -2,6 +2,7 @@ import { randomUUID } from "node:crypto";
 import fs from "node:fs";
 import path from "node:path";
 import { dataRoot, ensureDataDirs } from "./paths";
+import { catalogPhotos } from "./product-photos";
 import { uploadProductTitle } from "./product-category";
 import type { ProductResearch } from "./product-research";
 
@@ -139,7 +140,7 @@ function mergeProductImages(prev: string[] = [], next: string[] = []) {
   return locals.length ? locals : remotes;
 }
 
-export function upsertProduct(row: Product) {
+export function upsertProduct(row: Product, manualEdit = false) {
   const clean = { ...row } as Product & { affiliateWarning?: string; copyWarning?: string };
   delete clean.affiliateWarning;
   delete clean.copyWarning;
@@ -157,9 +158,9 @@ export function upsertProduct(row: Product) {
       id: prev.id,
       createdAt: prev.createdAt,
       images: mergeProductImages(prev.images, row.images),
-      features: clean.features.length ? clean.features : prev.features,
-      affiliateUrl: prev.affiliateUrl?.trim() && prev.affiliateUrl !== prev.sourceUrl ? prev.affiliateUrl : clean.affiliateUrl || prev.affiliateUrl,
-      price: clean.price?.trim() || prev.price,
+      features: manualEdit || clean.features.length ? clean.features : prev.features,
+      affiliateUrl: manualEdit ? clean.affiliateUrl : prev.affiliateUrl?.trim() && prev.affiliateUrl !== prev.sourceUrl ? prev.affiliateUrl : clean.affiliateUrl || prev.affiliateUrl,
+      price: manualEdit ? clean.price : clean.price?.trim() || prev.price,
       currency: clean.currency?.trim() || prev.currency,
     };
     writeDb(db);
@@ -185,7 +186,7 @@ export function attachProductImage(id: string, url: string) {
     ...product,
     images: [...product.images, clean],
     imageRoles: [...roles, product.images.length ? "other" : "identity"],
-    defaultImageUrl: product.defaultImageUrl || clean,
+    defaultImageUrl: catalogPhotos(product)[0] || clean,
     updatedAt: new Date().toISOString(),
   };
   writeDb(db);
@@ -250,12 +251,12 @@ export function setProductDefaultImage(id: string, url: string) {
   return db.products[index];
 }
 
-export function patchProduct(id: string, patch: Partial<Product>) {
+export function patchProduct(id: string, patch: Partial<Product>, manualEdit = false) {
   const cur = getProduct(id);
   if (!cur) throw new Error("product not found");
   const next = { ...cur, ...patch, id: cur.id, createdAt: cur.createdAt, updatedAt: new Date().toISOString() };
   const { score, scoreParts } = scoreProduct(next);
-  return upsertProduct({ ...next, score, scoreParts });
+  return upsertProduct({ ...next, score, scoreParts }, manualEdit);
 }
 
 /** Brand name on this product. Listing titles, ids, and physical facts stay as they are. */

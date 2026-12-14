@@ -1,3 +1,4 @@
+import { skuIdentityUrl } from "./product-photos";
 import { spawnSync } from "node:child_process";
 import { randomUUID } from "node:crypto";
 import fs from "node:fs";
@@ -369,12 +370,7 @@ export function referenceLooksLikeSet(file: string) {
 
 const ROLE_ORDER: Record<SkuImageRole, number> = { identity: 0, packaging: 1, detail: 2, other: 3, usage: 4 };
 
-export function skuIdentityUrl(product: { images?: string[]; imageRoles?: SkuImageRole[]; defaultImageUrl?: string }) {
-  if (product.defaultImageUrl && product.images?.includes(product.defaultImageUrl)) return product.defaultImageUrl;
-  const roles = product.imageRoles || [];
-  const index = roles.indexOf("identity");
-  return index >= 0 ? product.images?.[index] || "" : "";
-}
+export { skuIdentityUrl } from "./product-photos";
 
 /** Pack shot Fashion should attach. Empty imageUrl means the operator picks a thumb. */
 export function fashionPick(product: { images?: string[]; imageRoles?: SkuImageRole[] }) {
@@ -924,10 +920,6 @@ export function ensureCatalogTidied() {
       upsertProduct({ ...product, images: locals, updatedAt: new Date().toISOString() });
     }
   }
-}
-
-function getFresh(id: string) {
-  return listProducts().find((p) => p.id === id);
 }
 
 export async function repairRemoteCatalogImages(limit = 6) {

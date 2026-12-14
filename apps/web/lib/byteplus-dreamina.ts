@@ -250,6 +250,7 @@ export async function byteplusSeedanceClip(input: {
   prompt: string;
   seconds: number;
   extraPaths?: string[];
+  objectPaths?: string[];
   videoPath?: string;
 }) {
   const cfg = byteplusFactoryConfig();
@@ -263,8 +264,7 @@ export async function byteplusSeedanceClip(input: {
     content.push({ type: "video_url", video_url: { url: await publishReferenceVideo(input.videoPath) }, role: "reference_video" });
   }
   for (const file of images) {
-    const id = await registerVirtualPortrait(file);
-    content.push({ type: "image_url", image_url: { url: `asset://${id}` }, role: "reference_image" });
+    content.push(input.objectPaths?.includes(file) ? productRef(file) : await portraitRef(file));
   }
   const seconds = Math.min(30, Math.max(4, Math.round(input.seconds || 5)));
   return runSeedanceTask(cfg, {

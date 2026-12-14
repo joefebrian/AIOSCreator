@@ -61,12 +61,7 @@
 .fc-check input { margin-top: 2px; width: 15px; height: 15px; flex-shrink: 0; }
 .fc-root details p, .fc-root details ul { margin-top: 6px; overflow-wrap: anywhere; }
 .fc-root details ul { list-style: disc; padding-left: 18px; }
-.fc-product { display: grid; grid-template-columns: 52px minmax(0, 1fr); gap: 12px; align-items: center; }
-.fc-product img, .fc-icon, .fc-avatar {
-  display: grid; place-items: center; width: 52px; height: 52px; background: #f4f5f9; color: #858da2; object-fit: cover; border-radius: 11px;
-}
 .fc-avatar { width: 28px; height: 28px; border-radius: 100%; }
-.fc-product .fc-between { margin-top: 5px; }
 .fc-drop { border: 1px dashed #bec3d4; background: #fafbfe; border-radius: 12px; padding: 22px 10px; flex-direction: column; }
 .fc-drop svg { color: var(--accent); }
 .fc-drop span { font-size: 11px; color: var(--muted); font-weight: 400; }
@@ -90,6 +85,7 @@
 }
 .fc-screen { width: min(100%, 205px); position: relative; overflow: hidden; background: #0c0c18; border-radius: 11px; box-shadow: 0 6px 20px #07061340; }
 .fc-screen video, .fc-screen img, .fc-blank { position: absolute; inset: 0; height: 100%; width: 100%; object-fit: cover; }
+.fc-screen img { object-fit: contain; }
 .fc-blank { display: flex; flex-direction: column; justify-content: center; align-items: center; gap: 10px; color: #b1b0c6; background: linear-gradient(160deg, #212238, #10101e); }
 .fc-subtitle { position: absolute; left: 50%; transform: translateX(-50%); bottom: 22%; width: max-content; max-width: 82%; overflow-wrap: anywhere; text-align: center; color: #131325; background: #fff; border-radius: 5px; font-size: 11px; font-weight: 700; padding: 4px 7px; pointer-events: none; }
 .fc-playbar { display: flex; align-items: center; justify-content: center; gap: 7px; font-variant-numeric: tabular-nums; font-size: 12px; }

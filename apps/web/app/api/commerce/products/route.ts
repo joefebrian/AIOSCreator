@@ -2,14 +2,14 @@ import { randomUUID } from "node:crypto";
 import fs from "node:fs";
 import path from "node:path";
 import { NextResponse } from "next/server";
-import { ensureCatalogTidied, fashionPick, importProductFromUrl, localizeProductImages, scrapeLooksWeak, skuIdentityUrl, tidyProductImages } from "@/lib/product-import";
-import { addProductAsset, forgetProductAsset, listProductThumbs, purgeOrphanBagUploads, purgeUncategorizedSkuAssets, rememberProductUrls, syncTryOnUploads } from "@/lib/product-assets";
+import { ensureCatalogTidied, fashionPick, importProductFromUrl, localizeProductImages, scrapeLooksWeak, tidyProductImages } from "@/lib/product-import";
+import { addProductAsset, forgetProductAsset, listProductThumbs, purgeOrphanBagUploads, purgeUncategorizedSkuAssets, syncTryOnUploads } from "@/lib/product-assets";
 import { dataRoot, mediaUrlToPath, productFile, productMediaUrl } from "@/lib/paths";
 import { matchBrandedContent } from "@/lib/meta-branded";
 import { classifyAdUrl, importReferenceAd, listReferenceAds } from "@/lib/reference-ads";
 import { tidyStoredProduct } from "@/lib/product-copy";
 import { regenProductPhoto } from "@/lib/product-photo";
-import { createBlankProduct, deleteProduct, getAmazonAssociateTag, getProduct, listProducts, patchProduct, removeProductImage, setAmazonAssociateTag, setProductBrand, setProductDefaultImage, upsertProduct } from "@/lib/products";
+import { attachProductImage, createBlankProduct, deleteProduct, getAmazonAssociateTag, getProduct, listProducts, patchProduct, removeProductImage, setAmazonAssociateTag, setProductBrand, setProductDefaultImage, upsertProduct } from "@/lib/products";
 
 export const runtime = "nodejs";
 export const maxDuration = 900;
@@ -84,7 +84,7 @@ export async function POST(req: Request) {
       if (typeof body.price === "string") patch.price = body.price.trim();
       if (typeof body.category === "string") patch.category = body.category.trim();
       if (typeof body.affiliateUrl === "string") patch.affiliateUrl = body.affiliateUrl.trim();
-      if (Object.keys(patch).length) patchProduct(body.id, patch);
+      if (Object.keys(patch).length) patchProduct(body.id, patch, true);
       if (typeof body.brand === "string") setProductBrand(body.id, body.brand);
       return NextResponse.json({ ok: true, products: listProducts() });
     }
@@ -98,9 +98,11 @@ export async function POST(req: Request) {
       if (!body.id || !body.mediaUrl) throw new Error("id and mediaUrl required");
       const product = getProduct(body.id);
       if (!product) throw new Error("product not found");
-      const images = [body.mediaUrl, ...product.images.filter((u) => u !== body.mediaUrl)].slice(0, 8);
+      if (product.images.length >= 8 && !product.images.includes(body.mediaUrl)) {
+        return NextResponse.json({ error: "Maksimal 8 foto. Hapus satu foto sebelum menambah lagi." }, { status: 400 });
+      }
+      if (!attachProductImage(body.id, body.mediaUrl)) throw new Error("Foto produk tidak valid.");
       addProductAsset({ url: body.mediaUrl, title: product.title, productId: product.id, source: "upload" });
-      patchProduct(body.id, { images });
       return NextResponse.json({ ok: true, products: listProducts() });
     }
     if (body.action === "remove-image") {

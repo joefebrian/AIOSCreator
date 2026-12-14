@@ -1,3 +1,4 @@
+import { storyDirection, type StoryContext } from "./drama-story";
 import { randomUUID } from "node:crypto";
 import { llmClient, llmConfig, llmModel } from "./llm";
 import { assertSpendAllowed } from "./spend-cap";
@@ -51,7 +52,7 @@ function asActs(raw: unknown): DramaActs {
 
 export async function breakdownDrama(
   script: string,
-  opts: { characterName?: string; style?: string; episodeCount?: number } = {},
+  opts: { characterName?: string; style?: string; episodeCount?: number; story?: StoryContext } = {},
 ): Promise<{
   title: string;
   logline: string;
@@ -74,7 +75,7 @@ export async function breakdownDrama(
   const completion = await client.chat.completions.create({
     model,
     temperature: 0.4,
-    max_tokens: episodeCount >= 5 ? 8000 : episodeCount >= 3 ? 5000 : 3500,
+    max_tokens: episodeCount >= 5 ? 12000 : episodeCount >= 3 ? 7600 : 3500,
     messages: [
       {
         role: "system",
@@ -82,7 +83,7 @@ export async function breakdownDrama(
 Shape:
 {
   "title":"",
-  "hook":"one emotional sell line",
+  "hook":"an intriguing story question",
   "logline":"one sentence",
   "acts":{"setup":"","rise":"","turn":"","close":""},
   "assets":[{"code":"C01","kind":"character|scene|prop","name":"","role":"","lock":"one pasteable wardrobe phrase","prompt":""}],
@@ -117,7 +118,7 @@ Rules:
 - "blocking" is one sentence of opening positions. No camera move in that sentence.
 - Series shape is four acts: setup, rise, turn, close. A one-episode story still names all four, compressed.
 - Episode 1 opens in the first 3 seconds on a hard image, a hard line, or a hard conflict. No slow biography.
-- Each episode ends on a new hook. One clear turn per episode.
+- Each episode ends with an emotional hook or payoff. One clear turn per episode.
 - Screenplay lines start with "△ " and describe only what a camera can shoot. No thoughts, no "realizes".
 - Dialogue stays in the dialogue field. Mark inner or off-screen in the text when the mouth is not the source.
 - Vary framing inside an episode.
@@ -129,19 +130,20 @@ Rules:
 - ${STILL_FRAME_RULE}
 - ${MOTION_ONLY_RULE}
 - Timeline uses the five blocks 0-3, 3-6, 6-9, 9-12, 12-15 with a camera move and a visible action. Do not restate face, hair, or wardrobe in the timeline.
-- Sound is effects only. No score. No burned-in subtitles.
+- The sound field lists effects only. Spoken lines go in beats. No score. No burned-in subtitles.
 - Tail names subject, background, light, framing, and mood so the next episode can continue.
-- Style for every image prompt: ${stylePrefix}`,
+- Style for every image prompt: ${stylePrefix}
+${opts.story ? storyDirection(opts.story, episodeCount) : ""}`,
       },
       { role: "user", content: script.slice(0, 12_000) },
     ],
   });
   const parsed = parseJson(completion.choices[0]?.message?.content || "");
-  const assets = (Array.isArray(parsed.assets) ? parsed.assets : [])
+  const assets: DramaAsset[] = (Array.isArray(parsed.assets) ? parsed.assets : [])
     .slice(0, 8)
     .map((row, i) => {
       const item = (row && typeof row === "object" ? row : {}) as Record<string, unknown>;
-      const code = String(item.code || `C${String(i + 1).padStart(2, "0")}`).toUpperCase();
+      const code = String(item.code || `C${String(i + 1).padStart(2, "0")}`).trim().toUpperCase();
       const kind = kindOf(code, item.kind);
       return {
         id: randomUUID(),
@@ -154,6 +156,21 @@ Rules:
       } satisfies DramaAsset;
     })
     .filter((a) => a.name || a.prompt);
+
+  const product = opts.story?.product;
+  if (product) {
+    const existing = assets.findIndex((a) => a.code === "P01");
+    const prop = {
+      id: randomUUID(), kind: "prop" as const, code: "P01", name: product.name,
+      role: "Produk dari katalog", lock: "", prompt: product.name, imageUrl: product.image || undefined,
+    };
+    if (existing >= 0) assets.splice(existing, 1);
+    if (assets.length >= 8) {
+      const index = assets.findIndex((a) => a.kind === "prop");
+      if (index >= 0) assets.splice(index, 1);
+    }
+    assets.push(prop);
+  }
 
   const shots: DramaShot[] = [];
   const episodes: DramaEpisode[] = (Array.isArray(parsed.episodes) ? parsed.episodes : []).slice(0, episodeCount).map((row, epIndex) => {
@@ -186,7 +203,7 @@ Rules:
       title: String(item.title || `Episode ${epIndex + 1}`),
       hook: String(item.hook || ""),
       screenplay: String(item.screenplay || ""),
-      timeline: String(item.timeline || ""),
+      timeline: String(item.timeline || "").replace(/(\d)\s*[–—]\s*(?=\d)/g, "$1-"),
       sound: String(item.sound || "Effects only. No music. No burned-in subtitles."),
       refs: String(item.refs || assets.map((a) => a.code).join(" ")),
       tail: String(item.tail || ""),
@@ -195,6 +212,12 @@ Rules:
   });
 
   if (!episodes.length || !shots.length) throw new Error("Breakdown returned no episodes");
+
+  if (opts.story && (episodes.length !== episodeCount || shots.length !== episodeCount * 5 ||
+    !assets.some((asset) => asset.kind === "character" && asset.code === "C01") || assets.length > 8 ||
+    new Set(assets.map((a) => a.code)).size !== assets.length)) {
+    throw new Error("Naskah belum lengkap. Periksa premis dan coba susun ulang. Setiap episode perlu lima adegan dan pemeran.");
+  }
 
   const names = {
     characters: assets.filter((a) => a.kind === "character").map((a) => a.name),

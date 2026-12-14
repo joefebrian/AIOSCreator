@@ -6,7 +6,7 @@ import { isMinorLook } from "../character-types";
 import { presentFact } from "../fact-evidence";
 import { TARGET_MARKETS, productMarketId, type TargetMarket } from "../markets";
 import { dataRoot, mediaUrlToPath } from "../paths";
-import { skuIdentityUrl } from "../product-import";
+import { catalogPhotos } from "../product-photos";
 import { listProducts } from "../products";
 import { readSharedCatalog } from "../shared-catalog";
 import { listingMatchStatus } from "../shopee-affiliate-link";
@@ -52,10 +52,10 @@ export function productOptions(): ProductOption[] {
   return products.map((product) => {
     const sku = db.skus.find((row) => row.legacyProductId === product.id);
     const skuId = sku?.id || "";
-    const photos = [...new Set([skuIdentityUrl(product), ...(product.images || [])])].filter((url) => url && localAsset(url));
+    const photos = catalogPhotos(product).filter(localAsset);
     return {
       id: product.id, skuId, name: sku?.shortName || product.title, title: product.title, provider: product.provider,
-      image: photos[0] || "", photos,
+      image: photos[0] || "", photos, brand: product.brand, providerProductId: product.providerProductId,
       names: Object.fromEntries(db.localNames.filter((item) => item.skuId === skuId).map((item) => [item.locale, item.name])),
       facts: db.facts.filter((item) => item.skuId === skuId && presentFact(item).eligible && item.statement !== product.title)
         .map((item) => item.statement).slice(0, 12),

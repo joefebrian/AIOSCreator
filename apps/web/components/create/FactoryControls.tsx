@@ -1,4 +1,5 @@
 import Link from "next/link";
+import { ProductChooser } from "@/components/commerce/ProductGallery";
 import { useRef, useState } from "react";
 import { Camera, Check, Clapperboard, Film, Hand, Image as Photo, Package, Plus, Upload, UserRound, Video } from "lucide-react";
 import { TARGET_MARKETS, type TargetMarket } from "@/lib/markets";
@@ -16,15 +17,12 @@ export function FactoryControls({ recipe, data, selected, change, selectMarkets,
   uploaded: (clip: Sample) => void; setError: (error: string) => void;
 }) {
   const [busy, setBusy] = useState(false);
-  const [query, setQuery] = useState("");
   const [filter, setFilter] = useState("");
   const input = useRef<HTMLInputElement>(null);
   const { mode } = recipe;
   const carousel = mode === "carousel";
-  const drama = mode === "drama";
   const local = mode === "local";
   const clip = data.samples.find((item) => item.id === recipe.clipId);
-  const product = data.products.find((item) => item.id === recipe.productId);
   const engines = carousel ? data.engines : data.videoEngines;
   const photos = carousel && recipe.engine === "photos";
   const needsClip = local || mode === "recreate";
@@ -32,8 +30,6 @@ export function FactoryControls({ recipe, data, selected, change, selectMarkets,
   const duration = Math.floor(clip?.seconds || 0);
   const visible = data.samples.filter((item) => item.id === recipe.clipId ||
     [item.label, item.templateId, item.note].join(" ").toLowerCase().includes(filter.toLowerCase()));
-  const shown = data.products.filter((item) => item.id === product?.id ||
-    [item.title, item.name, item.provider].join(" ").toLowerCase().includes(query.toLowerCase()));
   function chooseMode(next: Mode) {
     const video = next === "concept" || next === "recreate";
     change({ mode: next, keepActor: next === "recreate" && !!recipe.keepActor,
@@ -64,7 +60,7 @@ export function FactoryControls({ recipe, data, selected, change, selectMarkets,
   }
 
   return <section className="fc-panel fc-controls">
-    {!carousel && !drama && <div className="fc-block">
+    {!carousel && <div className="fc-block">
       <div className="fc-switch">{VIDEO_MODES.map(({ id, label, icon: Icon }) =>
         <button type="button" key={id} aria-pressed={mode === id} onClick={() => chooseMode(id)}><Icon size={15} />{label}</button>)}</div>
       <p className="fc-muted">{VIDEO_MODES.find((opt) => opt.id === mode)?.hint}</p>
@@ -72,20 +68,9 @@ export function FactoryControls({ recipe, data, selected, change, selectMarkets,
     <div className="fc-block">
       <div className="fc-between">
         <h2><Package size={17} />Produk</h2>
-        <Link href="/commerce/products"><Plus size={14} />Impor produk</Link>
+        <Link href="/commerce/products?add=1"><Plus size={14} />Impor produk</Link>
       </div>
-      {data.products.length > 8 && <input placeholder="Cari nama atau marketplace" aria-label="Cari produk" value={query} onChange={(e) => setQuery(e.target.value)} />}
-      <div className="fc-product">
-        {product?.image ? <img alt="" src={product.image} /> : <span className="fc-icon"><Package size={20} /></span>}
-        <div>
-          <select aria-label="Produk" value={recipe.productId} onChange={(e) => change({ productId: e.target.value })}>
-            <option value="">Pilih produk dari katalog</option>
-            {shown.map((item) => <option key={item.id} value={item.id}>{item.name} · {item.provider}</option>)}
-          </select>
-          {product && <div className="fc-between fc-muted"><span>{product.photos.length} foto lokal</span><Link href={"/commerce/products?product=" + encodeURIComponent(product.id)}>Kelola SKU</Link></div>}
-        </div>
-      </div>
-      {!product && !data.products.length && <p className="fc-muted">Tambahkan produk Amazon, Shopee, TikTok Shop atau foto sendiri.</p>}
+      <ProductChooser products={data.products} value={recipe.productId} onChange={(productId) => change({ productId })} />
     </div>
     {needsClip && <div className="fc-block">
       <div className="fc-between">
@@ -122,7 +107,7 @@ export function FactoryControls({ recipe, data, selected, change, selectMarkets,
       </select>
       <p className="fc-muted">{photos ? "Foto dipakai sesuai urutan katalog dan diulang kalau jumlahnya kurang." : "Setiap slide mengikuti format dan komposisi template."}</p>
     </div>}
-    {!local && !drama && <div className="fc-block">
+    {!local && <div className="fc-block">
       <h2><Camera size={17} />{carousel ? "Sumber gambar" : "Model video"}</h2>
       <select aria-label="Model" value={recipe.engine} onChange={(e) => change({ engine: e.target.value })}>
         <option value="">Pilih model</option>
@@ -135,10 +120,10 @@ export function FactoryControls({ recipe, data, selected, change, selectMarkets,
     </div>}
     {!local && !photos && <div className="fc-block">
       <h2><UserRound size={17} />Pemeran & latar</h2>
-      {!drama && <div className="fc-switch">{([["face", "Kreator", UserRound], ["hands", "Tangan", Hand], ["none", "Produk", Package]] as const).map(([id, label, Icon]) =>
+      <div className="fc-switch">{([["face", "Kreator", UserRound], ["hands", "Tangan", Hand], ["none", "Produk", Package]] as const).map(([id, label, Icon]) =>
         (carousel || id !== "none") && <button key={id} aria-pressed={!recipe.keepActor && recipe.people === id} onClick={() => change({ people: id })}><Icon size={15} />{label}</button>)}
         {mode === "recreate" && <button aria-pressed={!!recipe.keepActor} onClick={() => change({ people: "face", keepActor: true })}>Pemeran asli</button>}
-      </div>}
+      </div>
       {recipe.keepActor && <p className="fc-muted">Gunakan video pemeran dewasa yang berizin. Suara diganti dan kemiripan perlu dicek manual.</p>}
       <select aria-label="Latar" value={recipe.scene} onChange={(e) => change({ scene: e.target.value })}>
         {SCENES.filter((item) => mode === "recreate" || item.id !== "match").map((item) => <option key={item.id} value={item.id}>{item.label}</option>)}

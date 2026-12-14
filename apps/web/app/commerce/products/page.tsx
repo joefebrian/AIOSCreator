@@ -2,15 +2,14 @@
 
 import Link from "next/link";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
-import { ChevronDown, Clapperboard, Copy, Download, ExternalLink, ImagePlus, Pencil, Play, Trash2, UserRound, X } from "lucide-react";
+import { ArrowUpRight, Check, ChevronLeft, ChevronRight, Clapperboard, Copy, Download, ExternalLink, Images, ImagePlus, MoreHorizontal, PackageOpen, Pencil, Plus, Search, Star, Trash2, Upload, Video, X } from "lucide-react";
 import { ProductDetail } from "@/components/commerce/ProductDetail";
-import { Btn, EmptyState, inputClass } from "@/components/ui";
+import { CatalogDialog, CatalogImage, Gallery } from "@/components/commerce/ProductGallery";
 import { inferCategory, PRODUCT_CATEGORIES } from "@/lib/product-category";
-import { thumbSrc } from "@/lib/media-url";
-import { cn } from "@/lib/cn";
-
-const iconBtn =
-  "grid h-6 w-6 shrink-0 place-items-center rounded-md text-[#6B7280] transition hover:bg-[#F3F4F8] hover:text-[#111827] disabled:opacity-40";
+import { catalogPhotos } from "@/lib/product-photos";
+import type { Product } from "@/lib/products";
+import { readJson } from "@/lib/http";
+import "./catalog.css";
 
 const MARKET_COUNTRY: Record<string, string> = {
   com: "United States",
@@ -63,28 +62,6 @@ function productCountry(p: { market?: string; sourceUrl?: string }) {
   return market || "Other";
 }
 
-type Product = {
-  id: string;
-  provider: string;
-  providerProductId: string;
-  title: string;
-  brand?: string;
-  category?: string;
-  images: string[];
-  imageRoles?: ("identity" | "detail" | "usage" | "packaging" | "other")[];
-  defaultImageUrl?: string;
-  features: string[];
-  sourceUrl: string;
-  affiliateUrl: string;
-  market?: string;
-  price?: string;
-  currency?: string;
-  createdAt: string;
-  referenceAds?: { id: string; heroStatus: string; heroUrl?: string; videoUrl?: string }[];
-  instagramUsername?: string;
-  brandedMatches?: { suggestedTemplateId: string; windowStart?: string; windowEnd?: string; counts: Record<string, number>; posts: { creationDate?: string; type: string; url: string; creatorName?: string }[] };
-};
-
 const SHOP: Record<string, string> = {
   amazon: "Amazon",
   ebay: "eBay",
@@ -96,985 +73,389 @@ const SHOP: Record<string, string> = {
   other: "SKU",
 };
 
+type Ad = { id: string; source: string; heroStatus: string; videoUrl?: string; productId?: string };
+type Payload = { products: Product[]; product?: Product; referenceAds?: Ad[]; amazonAssociateTag?: string; warning?: string; error?: string };
+type Panel = "photos" | "edit" | "tools";
+type ProductEdit = { title: string; brand: string; price: string; affiliateUrl: string; features: string; category: string };
+const EMPTY: ProductEdit = { title: "", brand: "", price: "", affiliateUrl: "", features: "", category: "" };
+const accepted = "image/png,image/jpeg,image/webp";
+function displayPrice(p: Product) {
+  return p.price && (p.currency && !/^(Rp|RM|\$|S\$)/i.test(p.price) ? p.currency + " " : "") + p.price;
+}
+
+function LocalPreview({ file }: { file: File }) {
+  const ref = useRef<HTMLImageElement>(null);
+  useEffect(() => {
+    const src = URL.createObjectURL(file);
+    if (ref.current) ref.current.src = src;
+    return () => URL.revokeObjectURL(src);
+  }, [file]);
+  // eslint-disable-next-line @next/next/no-img-element
+  return <img ref={ref} alt={file.name} />;
+}
+
 export default function ProductsPage() {
   const [products, setProducts] = useState<Product[]>([]);
+  const [ads, setAds] = useState<Ad[]>([]);
+  const [tag, setTag] = useState(false);
   const [loaded, setLoaded] = useState(false);
-  const [url, setUrl] = useState("");
-  const [addOpen, setAddOpen] = useState(false);
-  const [detailId, setDetailId] = useState<string | null>(null);
-  const [detailFocus, setDetailFocus] = useState<"references" | "">("");
-  const detailIdRef = useRef<string | null>(null);
-  detailIdRef.current = detailId;
-  const [tagSet, setTagSet] = useState(false);
+  const [query, setQuery] = useState("");
+  const [country, setCountry] = useState("");
+  const [category, setCategory] = useState("");
+  const [provider, setProvider] = useState("");
+  const [filter, setFilter] = useState("all");
+  const [detail, setDetail] = useState("");
+  const [references, setReferences] = useState(false);
+  const [panel, setPanel] = useState<Panel>("photos");
+  const [activeId, setActiveId] = useState("");
+  const [index, setIndex] = useState(0);
+  const [edit, setEdit] = useState(EMPTY);
+  const [instructions, setInstructions] = useState("");
+  const [handle, setHandle] = useState("");
+  const [add, setAdd] = useState(false);
+  const [title, setTitle] = useState("");
+  const [files, setFiles] = useState<File[]>([]);
   const [busy, setBusy] = useState("");
   const [error, setError] = useState("");
-  const [editId, setEditId] = useState<string | null>(null);
-  const [editTitle, setEditTitle] = useState("");
-  const [editBrand, setEditBrand] = useState("");
-  const [editFeatures, setEditFeatures] = useState("");
-  const [editPrice, setEditPrice] = useState("");
-  const [editAffiliate, setEditAffiliate] = useState("");
-  const [linkOpen, setLinkOpen] = useState(false);
-  const [copiedId, setCopiedId] = useState("");
-  const [editCategory, setEditCategory] = useState("");
-  const [editNewCategory, setEditNewCategory] = useState("");
-  const [catDraftId, setCatDraftId] = useState<string | null>(null);
-  const [catDraft, setCatDraft] = useState("");
-  const skipCat = useRef(false);
-  const [slide, setSlide] = useState<Record<string, number>>({});
-  const [catFilter, setCatFilter] = useState("all");
-  const [countryFilter, setCountryFilter] = useState("All");
-  const [q, setQ] = useState("");
-  const [manualPhotos, setManualPhotos] = useState<File[]>([]);
-  const photoRef = useRef<HTMLInputElement>(null);
-  const [notice, setNotice] = useState("");
-  const [igDraft, setIgDraft] = useState<Record<string, string>>({});
+  const [note, setNote] = useState("");
+  const selected = products.find((p) => p.id === detail);
+  const current = products.find((p) => p.id === activeId);
+  const photos = current ? catalogPhotos(current) : [];
+  const img = photos[index] || photos[0];
+  const locked = !!busy;
 
-  function note(text: string) {
-    setNotice(text);
-  }
-  const [ads, setAds] = useState<{ id: string; source: string; note: string; heroStatus: string; videoUrl?: string; productId?: string }[]>([]);
-  const [makeId, setMakeId] = useState<string | null>(null);
-  const [photoId, setPhotoId] = useState<string | null>(null);
-  const [photoNote, setPhotoNote] = useState<Record<string, string>>({});
-
-  async function load() {
-    try {
-      const res = await fetch("/api/commerce/products");
-      const json = await res.json();
-      setProducts(json.products || []);
-      setAds(json.referenceAds || []);
-      setTagSet(Boolean(json.amazonAssociateTag));
-    } finally {
-      setLoaded(true);
-    }
-  }
-
-  const leaveDetail = useCallback(() => {
-    const wasOpen = detailIdRef.current != null;
-    setDetailId(null);
-    setDetailFocus("");
-    const url = new URL(window.location.href);
-    if (url.searchParams.has("product")) {
-      url.searchParams.delete("product");
-      url.searchParams.delete("tab");
-      window.history.replaceState(null, "", url.pathname + url.search);
-    }
-    if (wasOpen) document.querySelector("main")?.scrollTo(0, 0);
+  const closeDetail = useCallback(() => {
+    setDetail(""); setReferences(false); setActiveId("");
+    const url = new URL(location.href);
+    url.searchParams.delete("product"); url.searchParams.delete("tab");
+    window.history.replaceState(window.history.state, "", url.pathname + url.search);
   }, []);
 
-  function openDetail(id: string, focus?: "references") {
-    setDetailFocus(focus || "");
-    setDetailId(id);
+  useEffect(() => {
+    const abort = new AbortController();
+    const params = new URLSearchParams(location.search);
+    fetch("/api/commerce/products", { signal: abort.signal }).then(async (res) => {
+      const json = await readJson<Payload>(res);
+      if (!res.ok) throw new Error(json.error || "Gagal memuat katalog.");
+      if (abort.signal.aborted) return;
+      setProducts(json.products); setTag(!!json.amazonAssociateTag); setAds(json.referenceAds || []);
+      const p = json.products.find((row) => row.id === params.get("product"));
+      if (p) {
+        setDetail(p.id);
+        if (params.get("tab") === "photos") manage(p);
+      } else if (params.has("product")) setError("Produk tidak ditemukan.");
+      if (params.get("add") === "1") setAdd(true);
+      setLoaded(true);
+    }).catch((err) => { if (!abort.signal.aborted) { setError(err.message); setLoaded(true); } });
+    function onNav(event: Event) {
+      if ((event as CustomEvent<string>).detail === "/commerce/products") closeDetail();
+    }
+    window.addEventListener("creatoros:nav", onNav);
+    return () => { abort.abort(); window.removeEventListener("creatoros:nav", onNav); };
+  }, [closeDetail]);
+
+  function openDetail(p: Product, focus = false) {
+    setActiveId(""); setDetail(p.id); setReferences(focus); setError(""); setNote("");
+    window.history.replaceState(window.history.state, "", "/commerce/products?product=" + encodeURIComponent(p.id));
     document.querySelector("main")?.scrollTo(0, 0);
   }
 
-  useEffect(() => {
-    void load();
-    const id = new URLSearchParams(window.location.search).get("product");
-    if (id) openDetail(id);
-  }, []);
-
-  useEffect(() => {
-    function onNav(event: Event) {
-      if ((event as CustomEvent<string>).detail !== "/commerce/products") return;
-      leaveDetail();
-    }
-    window.addEventListener("creatoros:nav", onNav);
-    return () => window.removeEventListener("creatoros:nav", onNav);
-  }, [leaveDetail]);
-
-  useEffect(() => {
-    if (!makeId) return;
-    const onDown = (e: MouseEvent) => {
-      const el = e.target as HTMLElement | null;
-      if (el?.closest("[data-make-video]")) return;
-      setMakeId(null);
-    };
-    const onKey = (e: KeyboardEvent) => {
-      if (e.key === "Escape") setMakeId(null);
-    };
-    document.addEventListener("mousedown", onDown);
-    document.addEventListener("keydown", onKey);
-    return () => {
-      document.removeEventListener("mousedown", onDown);
-      document.removeEventListener("keydown", onKey);
-    };
-  }, [makeId]);
-
-  useEffect(() => {
-    if (!photoId) return;
-    const onDown = (e: MouseEvent) => {
-      const el = e.target as HTMLElement | null;
-      if (el?.closest("[data-photo]")) return;
-      setPhotoId(null);
-    };
-    const onKey = (e: KeyboardEvent) => {
-      if (e.key === "Escape") setPhotoId(null);
-    };
-    document.addEventListener("mousedown", onDown);
-    document.addEventListener("keydown", onKey);
-    return () => {
-      document.removeEventListener("mousedown", onDown);
-      document.removeEventListener("keydown", onKey);
-    };
-  }, [photoId]);
-
-  async function importUrl(e: React.FormEvent) {
-    e.preventDefault();
-    setBusy("import");
-    setError("");
-    try {
-      const res = await fetch("/api/commerce/products", {
-        method: "POST",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ action: "import", url }),
-      });
-      const json = await res.json();
-      if (!res.ok) throw new Error(json.error || "import failed");
-      setUrl("");
-      setProducts(json.products || []);
-      setAds(json.referenceAds || ads);
-      note(json.warning || `Imported ${(json.product?.title as string) || "SKU"}.`);
-    } catch (err) {
-      setError(err instanceof Error ? err.message : String(err));
-    } finally {
-      setBusy("");
-    }
+  function manage(p: Product, tab: Panel = "photos", start = 0) {
+    setActiveId(p.id); setIndex(start); setPanel(tab); setError(""); setNote("");
+    setHandle(p.instagramUsername || ""); setInstructions("");
+    setEdit({ title: p.title, brand: p.brand || "", price: p.price || "", category: p.category || "",
+      affiliateUrl: p.affiliateUrl || "", features: (p.features || []).join("\n") });
   }
 
-  function startEdit(p: Product) {
-    setEditId(p.id);
-    setEditTitle(p.title);
-    setEditBrand(p.brand || "");
-    setEditFeatures((p.features || []).join("\n"));
-    setEditPrice(p.price || "");
-    setEditAffiliate(p.affiliateUrl || "");
-    setLinkOpen(false);
-    setEditCategory(inferCategory(p) === "Uncategorized" ? "" : inferCategory(p));
-    setEditNewCategory("");
+  function close() {
+    if (locked) return;
+    setAdd(false); setActiveId(""); setError(""); setNote("");
+    const url = new URL(location.href);
+    if (url.searchParams.get("tab") === "photos") url.searchParams.delete("tab");
+    url.searchParams.delete("add");
+    window.history.replaceState(window.history.state, "", url.pathname + url.search);
   }
 
-  function categoryName(raw: string) {
-    const name = raw.trim().replace(/\s+/g, " ").slice(0, 32);
-    if (!name || /^uncategorized$/i.test(name)) return "";
-    return name;
+  function resetFilters() {
+    setQuery(""); setCategory(""); setCountry(""); setProvider(""); setFilter("all");
   }
 
-  async function saveEdit(id: string) {
-    setBusy(`edit-${id}`);
-    setError("");
-    try {
-      const res = await fetch("/api/commerce/products", {
-        method: "POST",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({
-          action: "patch",
-          id,
-          title: editTitle,
-          brand: editBrand,
-          features: editFeatures.split(/\n+/).map((s) => s.trim()).filter(Boolean),
-          price: editPrice,
-          affiliateUrl: editAffiliate,
-          category: editCategory === "__new__" ? categoryName(editNewCategory) : editCategory,
-        }),
-      });
-      const json = await res.json();
-      if (!res.ok) throw new Error(json.error || "save failed");
-      setProducts(json.products || []);
-      setEditId(null);
-    } catch (err) {
-      setError(err instanceof Error ? err.message : String(err));
-    } finally {
-      setBusy("");
-    }
+  async function run(label: string, task: () => Promise<void>) {
+    if (busy) return;
+    setBusy(label); setNote(""); setError("");
+    try { await task(); }
+    catch (err) { setError(err instanceof Error ? err.message : "Permintaan gagal."); }
+    finally { setBusy(""); }
   }
 
-  async function tidyCopy(id: string) {
-    setBusy(`tidy-${id}`);
-    setError("");
-    try {
-      const res = await fetch("/api/commerce/products", {
-        method: "POST",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({
-          action: "tidy-copy",
-          id,
-          title: editTitle,
-          features: editFeatures.split(/\n+/).map((s) => s.trim()).filter(Boolean),
-        }),
-      });
-      const json = await res.json();
-      if (!res.ok) throw new Error(json.error || "tidy failed");
-      setProducts(json.products || []);
-      const row = (json.products as Product[] | undefined)?.find((item) => item.id === id) || (json.product as Product | undefined);
-      if (row) setEditFeatures((row.features || []).join("\n"));
-      note("Description ready for the script.");
-    } catch (err) {
-      setError(err instanceof Error ? err.message : String(err));
-    } finally {
-      setBusy("");
-    }
+  async function send(action: string, args: object) {
+    const res = await fetch("/api/commerce/products", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ action, ...args }) });
+    const json = await readJson<Payload>(res);
+    if (!res.ok) throw new Error(json.error || "Gagal menyimpan produk.");
+    if (json.products) setProducts(json.products);
+    if (json.referenceAds) setAds(json.referenceAds);
+    return json;
   }
 
-  async function addPhotos(id: string, files: FileList | File[] | null, busyKey = `img-${id}`) {
-    const list = files ? [...files].slice(0, 6) : [];
-    if (!list.length) return false;
-    setBusy(busyKey);
-    setError("");
-    try {
-      for (const f of list) {
-        const form = new FormData();
-        form.append("file", f);
-        form.append("kind", "product");
-        const up = await fetch("/api/media/upload", { method: "POST", body: form });
-        const uj = await up.json();
-        if (!up.ok) throw new Error(uj.error || "upload failed");
-        const res = await fetch("/api/commerce/products", {
-          method: "POST",
-          headers: { "Content-Type": "application/json" },
-          body: JSON.stringify({ action: "add-image", id, mediaUrl: uj.mediaUrl }),
-        });
-        const json = await res.json();
-        if (!res.ok) throw new Error(json.error || "attach failed");
-        setProducts(json.products || []);
-      }
-      return true;
-    } catch (err) {
-      setError(err instanceof Error ? err.message : String(err));
-      return false;
-    } finally {
-      setBusy("");
+  async function upload(product: Product, list: File[]) {
+    if (list.length > 6 || list.length + product.images.length > 8) throw new Error("Pilih maksimal 6 foto sekaligus, hingga 8 foto per produk.");
+    for (const file of list) {
+      const form = new FormData();
+      form.append("file", file); form.append("kind", "product");
+      const res = await fetch("/api/media/upload", { method: "POST", body: form });
+      const json = await readJson<{ mediaUrl: string; error?: string }>(res);
+      if (!res.ok) throw new Error(json.error || "Gagal mengunggah foto.");
+      await send("add-image", { id: product.id, mediaUrl: json.mediaUrl });
     }
+    setIndex(0); setNote("Foto ditambahkan.");
   }
 
-  async function regenPhoto(id: string) {
-    const instruction = (photoNote[id] || "").trim();
-    if (!instruction) {
-      setError("Type what to change on the photo.");
-      return;
-    }
-    const product = products.find((item) => item.id === id);
-    const imgs = (product?.images || []).filter((u) => u && !/^https?:\/\//i.test(u));
-    const mediaUrl = imgs[slide[id] || 0] || imgs[0];
-    if (!mediaUrl) {
-      setError("Upload a product photo first.");
-      return;
-    }
-    const slow = /\b(te(?:xt|ks)|tulisan|watermark|banner|overlay|caption|subtitle|harga|clean(?:\s*up)? text)\b/i.test(instruction)
-      || !/\b(backgrounds?|backgrouds?|latar|transparan|transparant|transparent|cut ?outs?)\b/i.test(instruction);
-    setBusy(`regen-${id}`);
-    setError("");
-    note(slow ? "Cleaning the photo. Text edits take a few minutes." : "Cutting the background out.");
-    try {
-      const res = await fetch("/api/commerce/products", {
-        method: "POST",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ action: "regen-photo", id, mediaUrl, instruction }),
-      });
-      const json = await res.json();
-      if (!res.ok) throw new Error(json.error || "photo clean failed");
-      setProducts(json.products || []);
-      setSlide((prev) => ({ ...prev, [id]: 0 }));
-      note(json.warning || (json.plan?.matte ? "Photo cleaned. Background is transparent. The old slide is still there." : "Photo cleaned. The old slide is still there."));
-    } catch (err) {
-      setError(err instanceof Error ? err.message : String(err));
-      note("");
-    } finally {
-      setBusy("");
-    }
+  function finishAdd() {
+    setAdd(false); setTitle(""); setFiles([]); resetFilters();
+    window.history.replaceState(window.history.state, "", "/commerce/products");
   }
 
-  async function createManual(e: React.FormEvent) {
-    e.preventDefault();
-    setBusy("create");
-    setError("");
-    try {
-      const res = await fetch("/api/commerce/products", {
-        method: "POST",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ action: "create", title: "" }),
-      });
-      const json = await res.json();
-      if (!res.ok) throw new Error(json.error || "create failed");
-      const photos = manualPhotos;
-      setManualPhotos([]);
-      if (photoRef.current) photoRef.current.value = "";
-      setProducts(json.products || []);
-      const created = json.product as Product | undefined;
-      if (created?.id && photos.length) {
-        const uploaded = await addPhotos(created.id, photos, "create");
-        note(
-          uploaded
-            ? photos.length === 1
-              ? "SKU added with 1 photo. Name it on the card."
-              : `SKU added with ${photos.length} photos. Name it on the card.`
-            : "SKU added. Photo upload failed.",
-        );
-        startEdit(created);
-      } else if (created?.id) {
-        startEdit(created);
-        note("SKU added. Name it on the card.");
-      }
-    } catch (err) {
-      setError(err instanceof Error ? err.message : String(err));
-    } finally {
-      setBusy("");
-    }
-  }
+  const cards = useMemo(() => products.map((p) => ({
+    p, photos: catalogPhotos(p), country: productCountry(p), category: inferCategory(p),
+  })), [products]);
+  const categories = [...new Set(cards.map((c) => c.category))].sort();
+  const providers = [...new Set(products.map((p) => p.provider))].sort();
+  const countries = [...new Set(cards.map((c) => c.country))].sort();
+  const withPhoto = cards.filter((c) => c.photos.length).length;
+  const needle = query.trim().toLowerCase();
+  const visible = cards.filter((c) =>
+    (!country || c.country === country) && (!category || c.category === category) && (!provider || c.p.provider === provider) &&
+    (filter === "all" || !!c.photos.length === (filter === "photo")) &&
+    [c.p.title, c.p.brand, c.p.providerProductId, c.p.id, c.p.provider, c.category].join(" ").toLowerCase().includes(needle));
+  const messages = <>
+    {busy && <p className="pc-message" role="status">{busy}</p>}
+    {error && <p className="pc-message" role="alert">{error}</p>}
+    {note && <p className="pc-message" role="status">{note}</p>}
+  </>;
 
-  async function setCategory(id: string, category: string) {
-    setBusy(`cat-${id}`);
-    setError("");
-    try {
-      const res = await fetch("/api/commerce/products", {
-        method: "POST",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ action: "patch", id, category }),
-      });
-      const json = await res.json();
-      if (!res.ok) throw new Error(json.error || "Could not set the category.");
-      setProducts(json.products || []);
-    } catch (err) {
-      setError(err instanceof Error ? err.message : String(err));
-    } finally {
-      setBusy("");
-    }
-  }
-
-  async function removePhoto(id: string, mediaUrl: string) {
-    if (!window.confirm("Remove this photo?")) return;
-    const current = slide[id] || 0;
-    setBusy(`rmimg-${id}`);
-    setError("");
-    try {
-      const res = await fetch("/api/commerce/products", {
-        method: "POST",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ action: "remove-image", id, mediaUrl }),
-      });
-      const json = await res.json();
-      if (!res.ok) throw new Error(json.error || "Could not remove the photo.");
-      const next = (json.products || []) as Product[];
-      setProducts(next);
-      const row = next.find((item) => item.id === id);
-      const count = (row?.images || []).filter((u) => u && !/^https?:\/\//i.test(u)).length;
-      setSlide((s) => ({ ...s, [id]: count ? Math.min(current, count - 1) : 0 }));
-      note("Photo removed.");
-    } catch (err) {
-      setError(err instanceof Error ? err.message : String(err));
-      note("");
-    } finally {
-      setBusy("");
-    }
-  }
-
-  async function setDefault(id: string, mediaUrl: string) {
-    setBusy(`def-${id}`);
-    setError("");
-    try {
-      const res = await fetch("/api/commerce/products", {
-        method: "POST",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ action: "set-default", id, mediaUrl }),
-      });
-      const json = await res.json();
-      if (!res.ok) throw new Error(json.error || "Could not set the default photo.");
-      setProducts(json.products || []);
-      setSlide((current) => ({ ...current, [id]: 0 }));
-    } catch (err) {
-      setError(err instanceof Error ? err.message : String(err));
-    } finally {
-      setBusy("");
-    }
-  }
-
-  async function localize(id: string) {
-    setBusy(`loc-${id}`);
-    setError("");
-    try {
-      const res = await fetch("/api/commerce/products", {
-        method: "POST",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ action: "localize", id }),
-      });
-      const json = await res.json();
-      if (!res.ok) throw new Error(json.error || "download failed");
-      setProducts(json.products || []);
-    } catch (err) {
-      setError(err instanceof Error ? err.message : String(err));
-    } finally {
-      setBusy("");
-    }
-  }
-
-  async function removeProduct(id: string) {
-    if (!window.confirm("Delete this SKU?")) return;
-    setBusy(`del-${id}`);
-    try {
-      const res = await fetch("/api/commerce/products", {
-        method: "POST",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ action: "delete", id }),
-      });
-      const json = await res.json();
-      if (!res.ok) throw new Error(json.error || "delete failed");
-      setProducts(json.products || []);
-    } catch (err) {
-      setError(err instanceof Error ? err.message : String(err));
-    } finally {
-      setBusy("");
-    }
-  }
-
-  async function matchBrand(id: string) {
-    const instagramUsername = (igDraft[id] ?? products.find((row) => row.id === id)?.instagramUsername ?? "").trim().replace(/^@/, "");
-    setBusy(`ig-${id}`);
-    setError("");
-    try {
-      const res = await fetch("/api/commerce/products", {
-        method: "POST",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ action: "branded-search", id, instagramUsername }),
-      });
-      const json = await res.json();
-      if (!res.ok) throw new Error(json.error || "brand match failed");
-      setProducts(json.products || []);
-      openDetail(id, "references");
-    } catch (err) {
-      setError(err instanceof Error ? err.message : String(err));
-    } finally {
-      setBusy("");
-    }
-  }
-
-  const grouped = useMemo(() => {
-    const needle = q.trim().toLowerCase();
-    const map = new Map<string, Product[]>();
-    for (const p of products) {
-      const cat = inferCategory(p);
-      if (catFilter !== "all" && cat !== catFilter) continue;
-      if (countryFilter !== "All" && productCountry(p) !== countryFilter) continue;
-      if (needle && !`${p.title} ${p.provider} ${p.providerProductId}`.toLowerCase().includes(needle)) continue;
-      map.set(cat, [...(map.get(cat) || []), p]);
-    }
-    return [...map.entries()];
-  }, [products, catFilter, countryFilter, q]);
-  const cats = useMemo(() => {
-    const s = new Set(products.map((p) => inferCategory(p)));
-    return ["all", ...[...s].sort()];
-  }, [products]);
-  const countries = useMemo(() => {
-    const names = new Set(products.map((p) => productCountry(p)));
-    return ["All", ...[...names].sort((a, b) => a.localeCompare(b))];
-  }, [products]);
-  const visibleCount = grouped.reduce((sum, [, rows]) => sum + rows.length, 0);
-  const setupCategories = useMemo(() => {
-    const names = new Set<string>(PRODUCT_CATEGORIES);
-    for (const p of products) {
-      const cat = inferCategory(p);
-      if (cat !== "Uncategorized") names.add(cat);
-    }
-    return [...names].sort((a, b) => a.localeCompare(b));
-  }, [products]);
-  if (detailId) {
-    const selected = products.find((row) => row.id === detailId);
-    const image = selected?.defaultImageUrl || selected?.images.find((item) => item.startsWith("/api/media/"));
-    return (
-      <ProductDetail
-        productId={detailId}
-        title={selected?.title || ""}
-        image={image}
-        brand={selected?.brand}
-        instagramUsername={selected?.instagramUsername}
-        brandedMatches={selected?.brandedMatches}
-        openReferences={detailFocus === "references"}
-        onBrand={(brand) => setProducts((prev) => prev.map((row) => row.id === detailId ? { ...row, brand: brand || undefined } : row))}
-        onBack={leaveDetail}
-      />
-    );
-  }
-
-  return (
-    <div className="px-3 py-3 md:px-4">
-      <div className="sticky top-0 z-10 -mx-3 mb-3 border-b border-[#E6E8EE] bg-[#F3F4F8]/95 px-3 py-2 backdrop-blur md:-mx-4 md:px-4">
-        <div className="flex flex-wrap items-center gap-2">
-          <h1 className="text-base font-bold tracking-tight">Products</h1>
-          <Btn type="button" className="ml-1" onClick={() => setAddOpen(true)}>Add product</Btn>
-          <span className="text-[12px] text-[#6B7280]">{loaded ? `${visibleCount} SKU` : "Loading…"}</span>
-          <div className="ml-auto flex max-w-full flex-wrap items-center justify-end gap-1">
-            {countries.length > 2 ? (
-              countries.map((name) => (
-                  <button
-                    key={name}
-                    type="button"
-                    onClick={() => setCountryFilter(name)}
-                    className={cn(
-                      "shrink-0 rounded-full border px-2 py-1! text-[11px]! leading-none! font-medium!",
-                      countryFilter === name ? "border-[#111827] bg-[#111827] text-white" : "border-[#E6E8EE] bg-white text-[#6B7280] hover:text-[#111827]",
-                    )}
-                  >
-                    {name}
-                  </button>
-              ))
-            ) : null}
-            <input
-              value={q}
-              onChange={(e) => setQ(e.target.value)}
-              placeholder="Search"
-              className="w-36 shrink-0 rounded-full border border-[#E6E8EE] bg-white px-3 py-1 text-[12px] outline-none"
-            />
+  return <>
+    {selected ? <ProductDetail key={selected.id + ":" + references} productId={selected.id} title={selected.title} image={catalogPhotos(selected)[0]} brand={selected.brand}
+      instagramUsername={selected.instagramUsername} brandedMatches={selected.brandedMatches} openReferences={references}
+      onPhoto={(url) => manage(selected, "photos", Math.max(0, catalogPhotos(selected).indexOf(url || "")))}
+      onBrand={(brand) => setProducts((prev) => prev.map((row) => row.id === selected.id ? { ...row, brand: brand || undefined } : row))}
+      onBack={closeDetail} /> :
+    <div className="pc-root">
+      <header className="pc-row pc-head">
+        <h1>Products</h1>
+        <button className="pc-primary" onClick={() => { setError(""); setNote(""); setAdd(true); }}><Plus size={17} />Tambah produk</button>
+      </header>
+      <div className="pc-filters">
+        <div className="pc-row">
+          <div className="pc-tabs" role="group" aria-label="Ketersediaan foto">
+            {[["all", "Semua", cards.length], ["photo", "Ada foto", withPhoto], ["none", "Tanpa foto", cards.length - withPhoto]].map(([id, label, count]) =>
+              <button key={id} aria-pressed={filter === id} onClick={() => setFilter(String(id))}>{label}<span>{count}</span></button>)}
           </div>
+          <Link className="pc-link" href="/commerce/programs">Program afiliasi <ArrowUpRight size={14} /></Link>
         </div>
-        {cats.length > 1 ? (
-          <div className="mt-2 flex gap-1 overflow-x-auto">
-            {cats.map((c) => (
-              <button
-                key={c}
-                type="button"
-                onClick={() => setCatFilter(c)}
-                className={cn(
-                  "shrink-0 rounded-full px-1.5 py-0.5! text-[10px]! leading-none! font-medium!",
-                  catFilter === c ? "bg-[#111827] text-white" : "text-[#6B7280] hover:bg-white",
-                )}
-              >
-                {c}
-              </button>
-            ))}
+        <div className="pc-tools">
+          <div className="pc-search"><Search size={17} />
+            <input type="search" aria-label="Cari produk" placeholder="Cari nama, brand, atau SKU" value={query} onChange={(e) => setQuery(e.target.value)} />
           </div>
-        ) : null}
-      </div>
-      {addOpen ? (
-      <div className="fixed inset-0 z-50 grid place-items-center bg-black/30 p-4">
-      <div className="max-h-[90vh] w-full max-w-lg overflow-y-auto rounded-2xl border border-[#E6E8EE] bg-white p-4">
-      <div className="mb-3 flex items-center justify-between"><p className="font-black">Add product</p><button type="button" onClick={() => setAddOpen(false)}>Close</button></div>
-      <div className="flex flex-col gap-2">
-        <form onSubmit={(e) => void importUrl(e)} className="flex min-w-0 flex-1 gap-2">
-          <input
-            required
-            value={url}
-            onChange={(e) => setUrl(e.target.value)}
-            placeholder="Shop link, Meta Ad Library, or TikTok Creative Center"
-            className="w-0 min-w-0 max-w-full flex-1 rounded-xl border border-[#E6E8EE] bg-white px-3 py-2 text-sm outline-none focus:border-[#7C6CFF]"
-          />
-          <Btn type="submit" className="shrink-0" disabled={Boolean(busy)}>
-            {busy === "import" ? "…" : "Import"}
-          </Btn>
-        </form>
-        <form onSubmit={(e) => void createManual(e)} className="flex shrink-0 items-center gap-2">
-          <label
-            title={manualPhotos.length ? `${manualPhotos.length} photos selected` : "Add photos"}
-            className="relative inline-flex h-[38px] shrink-0 cursor-pointer items-center gap-1 rounded-xl border border-[#E6E8EE] bg-white px-2.5 text-[13px] font-semibold text-[#374151] hover:border-[#111827]"
-          >
-            <ImagePlus size={15} />
-            <span>Photos</span>
-            {manualPhotos.length ? (
-              <span className="absolute -right-1 -top-1 grid h-4 min-w-4 place-items-center rounded-full bg-[#111827] px-1 text-[9px] font-semibold text-white">
-                {manualPhotos.length}
-              </span>
-            ) : null}
-            <input
-              ref={photoRef}
-              type="file"
-              accept="image/png,image/jpeg,image/webp"
-              multiple
-              className="hidden"
-              onChange={(e) => setManualPhotos(e.target.files ? [...e.target.files].slice(0, 6) : [])}
-            />
-          </label>
-          <Btn type="submit" variant="ghost" className="shrink-0" disabled={Boolean(busy)}>
-            {busy === "create" ? "…" : "Add"}
-          </Btn>
-        </form>
-      </div>
-      <p className="mt-2 text-[11px] text-[#6B7280]">A shop link uses the existing importer. An ad library link stays a reference and does not become a local listing.</p>
-      </div>
-      </div>
-      ) : null}
-      <p className="mt-2 text-[11px] text-[#6B7280]">
-        Amazon tag {tagSet ? "set" : "not set"} ·{" "}
-        <Link href="/commerce/programs" className="font-semibold text-[#652DFF]">
-          Affiliate programs
-        </Link>
-      </p>
-      {ads.length ? (
-        <ul className="mt-3 grid gap-1 text-[12px]">
-          {ads.slice(0, 4).map((ad) => (
-            <li key={ad.id} className="rounded-lg bg-white px-3 py-2">
-              {ad.source} · hero {ad.heroStatus} · {ad.videoUrl ? "reference video saved" : "no reference video"} · {ad.productId ? "linked to a SKU" : "waiting for a shop product"}
-            </li>
-          ))}
-        </ul>
-      ) : null}
-      {error ? <p className="mt-3 text-[13px] text-red-600">{error}</p> : null}
-      {notice ? <p className="mt-3 text-[13px] text-[#166534]">{notice}</p> : null}
-
-      {!loaded ? (
-        <p className="mt-8 text-[13px] text-[#6B7280]">Loading catalog…</p>
-      ) : products.length === 0 ? (
-        <div className="mt-4">
-          <EmptyState title="No SKUs yet" body="Import a listing. If the shop blocks the scrape, add a name and upload pack shots." />
+          <select aria-label="Marketplace" value={provider} onChange={(e) => setProvider(e.target.value)}><option value="">Semua toko</option>
+            {providers.map((shop) => <option key={shop} value={shop}>{SHOP[shop] || shop}</option>)}</select>
+          <select aria-label="Negara" value={country} onChange={(e) => setCountry(e.target.value)}><option value="">Semua negara</option>
+            {countries.map((name) => <option key={name}>{name}</option>)}</select>
+          <select aria-label="Kategori" value={category} onChange={(e) => setCategory(e.target.value)}><option value="">Semua kategori</option>
+            {categories.map((name) => <option key={name}>{name}</option>)}</select>
         </div>
-      ) : visibleCount === 0 ? (
-        <p className="mt-8 text-[13px] text-[#6B7280]">No SKUs in this view.</p>
-      ) : (
-        <ul className="mt-3 grid grid-cols-2 gap-2 sm:grid-cols-[repeat(auto-fill,minmax(190px,1fr))]">
-          {grouped.flatMap(([, rows]) => rows).map((p) => {
-                  const imgs = p.images.filter((u) => u && !/^https?:\/\//i.test(u));
-                  const i = slide[p.id] || 0;
-                  const img = imgs[i] || imgs[0];
-                  const roleIndex = img ? p.images.indexOf(img) : -1;
-                  const role = roleIndex >= 0 ? p.imageRoles?.[roleIndex] : undefined;
-                  const isDefault = Boolean(img && p.defaultImageUrl === img);
-                  const remote = p.images.some((u) => /^https?:\/\//i.test(u));
-                  return (
-                    <li key={p.id} className={cn("relative rounded-xl border border-[#E6E8EE] bg-white", photoId === p.id && "z-20")}>
-                      <div className="relative aspect-square overflow-hidden rounded-t-xl bg-[#F3F4F8]">
-                        {img ? (
-                          // eslint-disable-next-line @next/next/no-img-element
-                          <img
-                            src={thumbSrc(img, 320)}
-                            alt=""
-                            className="h-full w-full object-cover"
-                            onError={(e) => {
-                              e.currentTarget.style.display = "none";
-                            }}
-                          />
-                        ) : (
-                          <div className="grid h-full place-items-center px-2 text-center text-[10px] text-[#9CA3AF]">
-                            No photo
-                          </div>
-                        )}
-                        {role ? (
-                          <span className="absolute left-1 top-1 rounded-full bg-white/90 px-1.5 py-0.5 text-[9px] font-semibold uppercase text-[#374151]">
-                            {isDefault ? "Default" : role === "identity" ? "Suggested" : role}
-                          </span>
-                        ) : null}
-                        {img && !isDefault ? (
-                          <button
-                            type="button"
-                            title={p.provider === "shopee" ? "Skip banners and size charts. Use the photo that shows the whole product." : "Use this slide as the SKU photo."}
-                            className="absolute right-1 top-1 rounded-full bg-white/90 px-1.5 py-0.5! text-[9px]! leading-none! font-semibold! text-[#111827] disabled:opacity-40"
-                            disabled={busy === `def-${p.id}`}
-                            onClick={() => void setDefault(p.id, img)}
-                          >
-                            {busy === `def-${p.id}` ? "Saving…" : "Set default"}
-                          </button>
-                        ) : null}
-                        {imgs.length > 1 ? (
-                          <>
-                            <button
-                              type="button"
-                              className="absolute left-1 top-1/2 grid h-5 w-5 -translate-y-1/2 place-items-center rounded-full bg-black/45 text-[11px] text-white"
-                              onClick={() => setSlide((s) => ({ ...s, [p.id]: (i - 1 + imgs.length) % imgs.length }))}
-                            >
-                              ‹
-                            </button>
-                            <button
-                              type="button"
-                              className="absolute right-1 top-1/2 grid h-5 w-5 -translate-y-1/2 place-items-center rounded-full bg-black/45 text-[11px] text-white"
-                              onClick={() => setSlide((s) => ({ ...s, [p.id]: (i + 1) % imgs.length }))}
-                            >
-                              ›
-                            </button>
-                            <span className="absolute bottom-1 right-1 rounded-full bg-black/50 px-1.5 py-0.5 text-[9px] text-white">
-                              {i + 1}/{imgs.length}
-                            </span>
-                          </>
-                        ) : null}
-                        {img ? (
-                          <button
-                            type="button"
-                            title="Remove this photo"
-                            aria-label="Remove this photo"
-                            className="absolute bottom-1 left-1 grid h-5 w-5 place-items-center rounded-full bg-black/45 text-white disabled:opacity-40"
-                            disabled={busy === `rmimg-${p.id}`}
-                            onClick={() => void removePhoto(p.id, img)}
-                          >
-                            <X size={11} />
-                          </button>
-                        ) : null}
-                      </div>
-                      <div className="p-2">
-                        <button type="button" className="block w-full truncate text-left text-[12px] font-semibold leading-tight" title={p.title} onClick={() => openDetail(p.id)}>{p.title}</button>
-                        <div className="mt-1 flex min-w-0 items-center gap-1 text-[10px] leading-none text-[#9CA3AF]">
-                          <span className="min-w-0 truncate">
-                            {SHOP[p.provider] || p.provider}
-                            {p.price ? ` · ${p.currency && !/^(Rp|RM|\$|S\$)/i.test(p.price) ? `${p.currency} ` : ""}${p.price}` : ""}
-                          </span>
-                          <span className="shrink-0 text-[#D1D5DB]" aria-hidden>·</span>
-                          {catDraftId === p.id ? (
-                            <input
-                              autoFocus
-                              aria-label="New category"
-                              value={catDraft}
-                              placeholder="New category"
-                              className="w-24 shrink-0 border-0 bg-transparent p-0 text-[10px]! text-[#111827] outline-none placeholder:text-[#C4C8D0]"
-                              onChange={(e) => setCatDraft(e.target.value)}
-                              onKeyDown={(e) => {
-                                if (e.key === "Escape") {
-                                  skipCat.current = true;
-                                  setCatDraft("");
-                                  setCatDraftId(null);
-                                }
-                                if (e.key === "Enter") e.currentTarget.blur();
-                              }}
-                              onBlur={() => {
-                                if (skipCat.current) {
-                                  skipCat.current = false;
-                                  return;
-                                }
-                                const name = categoryName(catDraft);
-                                setCatDraftId(null);
-                                setCatDraft("");
-                                if (name) void setCategory(p.id, name);
-                              }}
-                            />
-                          ) : (
-                            <label className={cn("relative inline-flex shrink-0 items-center gap-0.5 text-[#6B7280]", busy === `cat-${p.id}` && "opacity-40")}>
-                              <span className="max-w-[7.5rem] truncate" aria-hidden>
-                                {busy === `cat-${p.id}` ? "Saving…" : inferCategory(p)}
-                              </span>
-                              <ChevronDown size={10} aria-hidden />
-                              <select
-                                aria-label="Category"
-                                className="absolute inset-0 cursor-pointer opacity-0"
-                                value={inferCategory(p) === "Uncategorized" ? "" : inferCategory(p)}
-                                disabled={busy === `cat-${p.id}`}
-                                onChange={(e) => {
-                                  if (e.target.value === "__new__") {
-                                    setCatDraft("");
-                                    setCatDraftId(p.id);
-                                    return;
-                                  }
-                                  void setCategory(p.id, e.target.value);
-                                }}
-                              >
-                                <option value="">Uncategorized</option>
-                                {setupCategories.map((cat) => (
-                                  <option key={cat} value={cat}>{cat}</option>
-                                ))}
-                                <option value="__new__">Add category…</option>
-                              </select>
-                            </label>
-                          )}
-                        </div>
-                        {p.referenceAds?.length ? (
-                          <p className="mt-0.5 truncate text-[10px] text-[#6B7280]">
-                            Ad reference · {p.referenceAds.some((ad) => ad.heroUrl) ? "hero kept separate" : "no product hero"} · {p.referenceAds.some((ad) => ad.videoUrl) ? "video saved" : "no video"}
-                          </p>
-                        ) : null}
-                        <form className="mt-2 flex h-7 items-center rounded-lg bg-[#F4F5F8] pl-2" onSubmit={(e) => { e.preventDefault(); void matchBrand(p.id); }}>
-                          <span className="shrink-0 text-[11px] leading-none text-[#9CA3AF]" aria-hidden>@</span>
-                          <input
-                            name="ig"
-                            value={(igDraft[p.id] ?? p.instagramUsername ?? "").replace(/^@/, "")}
-                            placeholder="official"
-                            autoComplete="off"
-                            spellCheck={false}
-                            aria-label="Official Instagram username"
-                            onChange={(e) => setIgDraft((draft) => ({ ...draft, [p.id]: e.target.value.replace(/^@/, "") }))}
-                            className="min-w-0 flex-1 border-0 bg-transparent pl-0.5 text-[11px]! leading-none! text-[#111827] outline-none placeholder:text-[#C4C8D0]"
-                          />
-                          <button type="submit" disabled={busy === `ig-${p.id}`} className="h-full shrink-0 rounded-r-lg px-2 text-[10px]! font-semibold! leading-none! text-[#111827] hover:bg-white disabled:opacity-40">Match</button>
-                        </form>
-                        {editId === p.id ? (
-                          <div className="mt-3 space-y-2">
-                            <input className={inputClass} value={editTitle} onChange={(e) => setEditTitle(e.target.value)} placeholder="Title" />
-                            <input className={inputClass} value={editBrand} onChange={(e) => setEditBrand(e.target.value)} placeholder="Brand" aria-label="Brand" maxLength={80} />
-                            <select className={inputClass} value={editCategory === "__new__" || setupCategories.includes(editCategory) ? editCategory : ""} onChange={(e) => setEditCategory(e.target.value)}>
-                              <option value="">Uncategorized</option>
-                              {setupCategories.map((cat) => (
-                                <option key={cat} value={cat}>{cat}</option>
-                              ))}
-                              <option value="__new__">Add category…</option>
-                            </select>
-                            {editCategory === "__new__" ? (
-                              <input className={inputClass} value={editNewCategory} onChange={(e) => setEditNewCategory(e.target.value)} placeholder="New category" />
-                            ) : null}
-                            <input className={inputClass} value={editPrice} onChange={(e) => setEditPrice(e.target.value)} placeholder="Price (Rp 89.000 / $24.99)" />
-                            {editAffiliate.trim() && !linkOpen ? (
-                              <div className="flex h-9 items-center rounded-xl border border-[#E6E8EE] bg-white">
-                                <button
-                                  type="button"
-                                  className="flex min-w-0 flex-1 items-center justify-center gap-1.5 text-[12px]! leading-none! font-semibold! text-[#111827]"
-                                  onClick={() => {
-                                    const text = editAffiliate.trim();
-                                    if (!text) return;
-                                    void navigator.clipboard.writeText(text).then(() => {
-                                      setCopiedId(p.id);
-                                      window.setTimeout(() => setCopiedId((cur) => (cur === p.id ? "" : cur)), 1200);
-                                    });
-                                  }}
-                                >
-                                  <Copy size={13} />
-                                  {copiedId === p.id ? "Copied" : "Copy link"}
-                                </button>
-                                <button
-                                  type="button"
-                                  className="h-full shrink-0 rounded-r-xl px-2 text-[10px]! leading-none! font-semibold! text-[#6B7280] hover:text-[#111827]"
-                                  onClick={() => setLinkOpen(true)}
-                                >
-                                  Change
-                                </button>
-                              </div>
-                            ) : (
-                              <input
-                                id={`affiliate-${p.id}`}
-                                name="affiliateUrl"
-                                className={inputClass}
-                                value={editAffiliate}
-                                onChange={(e) => setEditAffiliate(e.target.value)}
-                                placeholder="Affiliate link (Amazon / Shopee / AliExpress)"
-                              />
-                            )}
-                            <textarea className={inputClass} rows={4} value={editFeatures} onChange={(e) => setEditFeatures(e.target.value)} placeholder="Script facts, one line each" />
-                            <div className="flex flex-nowrap gap-1">
-                              <Btn type="button" className="min-w-0 flex-1 rounded-lg! px-1! py-1! text-[10px]! leading-none! font-semibold! whitespace-nowrap" disabled={busy === `edit-${p.id}` || busy === `tidy-${p.id}`} onClick={() => void saveEdit(p.id)}>
-                                Save
-                              </Btn>
-                              <Btn type="button" variant="ghost" title="Rewrites the description into script lines. Price, category, and the link stay unsaved." className="min-w-0 flex-1 rounded-lg! px-1! py-1! text-[10px]! leading-none! font-semibold! whitespace-nowrap" disabled={busy === `tidy-${p.id}` || busy === `edit-${p.id}`} onClick={() => void tidyCopy(p.id)}>
-                                {busy === `tidy-${p.id}` ? "Tidying…" : "Tidy"}
-                              </Btn>
-                              <Btn type="button" variant="ghost" className="min-w-0 flex-1 rounded-lg! px-1! py-1! text-[10px]! leading-none! font-semibold! whitespace-nowrap" onClick={() => setEditId(null)}>
-                                Cancel
-                              </Btn>
-                            </div>
-                          </div>
-                        ) : (
-                          <div className="relative mt-2" data-make-video>
-                            <div className="flex items-center gap-0.5">
-                              <button
-                                type="button"
-                                title="Make video"
-                                className={cn(iconBtn, "bg-[#111827] text-white hover:bg-[#111827] hover:text-white")}
-                                onClick={() => setMakeId(makeId === p.id ? null : p.id)}
-                              >
-                                <Play size={13} fill="currentColor" />
-                              </button>
-                              <button
-                                type="button"
-                                data-photo
-                                title="Upload or clean this photo"
-                                className={cn(iconBtn, photoId === p.id && "bg-[#F3F4F8] text-[#111827]")}
-                                onClick={() => {
-                                  setPhotoId(photoId === p.id ? null : p.id);
-                                  setMakeId(null);
-                                }}
-                              >
-                                <ImagePlus size={13} />
-                              </button>
-                              <button type="button" title="Manage product" className={iconBtn} onClick={() => openDetail(p.id)}>
-                                <Pencil size={13} />
-                              </button>
-                              {remote ? (
-                                <button
-                                  type="button"
-                                  title="Save photos local"
-                                  className={iconBtn}
-                                  disabled={busy === `loc-${p.id}`}
-                                  onClick={() => void localize(p.id)}
-                                >
-                                  <Download size={13} />
-                                </button>
-                              ) : null}
-                              {p.affiliateUrl || p.sourceUrl ? (
-                                <a href={p.affiliateUrl || p.sourceUrl} target="_blank" rel="noreferrer" title={p.affiliateUrl || p.sourceUrl || "Open listing"} className={iconBtn}>
-                                  <ExternalLink size={13} />
-                                </a>
-                              ) : (
-                                <button type="button" title="Add shop link" className="h-6 shrink-0 rounded-md px-1.5 text-[10px]! leading-none! font-semibold! text-[#652DFF] hover:bg-[#F5F3FF]" onClick={() => startEdit(p)}>
-                                  Add link
-                                </button>
-                              )}
-                              {p.brandedMatches ? (
-                                <button
-                                  type="button"
-                                  title="UGC references"
-                                  className={iconBtn}
-                                  onClick={() => openDetail(p.id, "references")}
-                                >
-                                  <Clapperboard size={13} />
-                                </button>
-                              ) : null}
-                              <button type="button" title="Delete" className={cn(iconBtn, "ml-auto text-[#DC2626] hover:bg-[#FEF2F2] hover:text-[#B91C1C]")} onClick={() => void removeProduct(p.id)}>
-                                <Trash2 size={13} />
-                              </button>
-                            </div>
-                            {photoId === p.id ? (
-                              <div data-photo className="absolute inset-x-0 top-full z-30 pt-1">
-                                <div className="rounded-lg border border-[#E6E8EE] bg-white p-1.5 shadow-lg">
-                                  <input
-                                    value={photoNote[p.id] ?? ""}
-                                    onChange={(e) => setPhotoNote((prev) => ({ ...prev, [p.id]: e.target.value }))}
-                                    onKeyDown={(e) => {
-                                      if (e.key === "Enter") void regenPhoto(p.id);
-                                    }}
-                                    title="Shop overlay only. A brand name printed on the product stays."
-                                    placeholder="Clean extra text, transparent background"
-                                    className="w-full rounded-md border border-[#E6E8EE] bg-white px-1.5 py-1 text-[10px]! leading-none! outline-none"
-                                  />
-                                  <div className="mt-1 flex gap-1">
-                                    <label className="min-w-0 flex-1 cursor-pointer rounded-md border border-[#E6E8EE] py-1 text-center text-[10px]! leading-none! font-semibold! text-[#111827]">
-                                      Upload
-                                      <input
-                                        type="file"
-                                        accept="image/png,image/jpeg,image/webp"
-                                        multiple
-                                        className="hidden"
-                                        onChange={(e) => {
-                                          const files = e.target.files;
-                                          e.target.value = "";
-                                          void addPhotos(p.id, files);
-                                        }}
-                                      />
-                                    </label>
-                                    <button
-                                      type="button"
-                                      disabled={busy === `regen-${p.id}` || busy === `img-${p.id}`}
-                                      onClick={() => void regenPhoto(p.id)}
-                                      className="min-w-0 flex-1 rounded-md bg-[#111827] py-1 text-[10px]! leading-none! font-semibold! text-white disabled:opacity-40"
-                                    >
-                                      {busy === `regen-${p.id}` ? "…" : "Regen"}
-                                    </button>
-                                  </div>
-                                </div>
-                              </div>
-                            ) : null}
-                            {makeId === p.id ? (
-                              <div className="mt-2 grid gap-1">
-                                <Link
-                                  href={`/create/characters?product=${p.id}`}
-                                  className="flex items-start gap-2 rounded-lg border border-[#E6E8EE] px-2 py-1.5 hover:border-[#111827] hover:bg-[#F9FAFB]"
-                                  onClick={() => setMakeId(null)}
-                                >
-                                  <UserRound size={14} className="mt-0.5 shrink-0" />
-                                  <span>
-                                    <span className="block text-[12px] font-semibold leading-tight">Character</span>
-                                    <span className="text-[10px] text-[#6B7280]">On-model, identity lock</span>
-                                  </span>
-                                </Link>
-                                <Link
-                                  href={`/create/ugc-factory?product=${p.id}&mode=faceless`}
-                                  className="flex items-start gap-2 rounded-lg border border-[#E6E8EE] px-2 py-1.5 hover:border-[#111827] hover:bg-[#F9FAFB]"
-                                  onClick={() => setMakeId(null)}
-                                >
-                                  <Clapperboard size={14} className="mt-0.5 shrink-0" />
-                                  <span>
-                                    <span className="block text-[12px] font-semibold leading-tight">UGC Faceless</span>
-                                    <span className="text-[10px] text-[#6B7280]">Product only, no face</span>
-                                  </span>
-                                </Link>
-                              </div>
-                            ) : null}
-                          </div>
-                        )}
-                      </div>
-                    </li>
-                  );
-                })}
-        </ul>
-      )}
+      </div>
+      <div className="pc-row pc-count">
+        <span>{loaded ? visible.length + " produk" : "Memuat katalog…"}</span>
+        {(needle || provider || category || country || filter !== "all") && <button className="pc-link" onClick={resetFilters}><X size={14} />Reset filter</button>}
+      </div>
+      {!add && !current && messages}
+      {!loaded ? <div className="pc-grid animate-pulse">{[0,1,2,3].map((n) => <div key={n} className="pc-card aspect-square" />)}</div> :
+        !visible.length ? <div className="pc-empty">
+          <PackageOpen size={32} /><h2>{products.length ? "Produk tidak ditemukan" : error ? "Katalog belum termuat" : "Belum ada produk"}</h2>
+          <p>{products.length ? "Ubah pencarian atau hapus filter." : "Impor dari marketplace atau tambahkan produk dengan foto sendiri."}</p>
+          <button className="pc-outline" onClick={() => products.length ? resetFilters() : error ? location.reload() : setAdd(true)}>
+            {products.length ? "Reset filter" : error ? "Coba lagi" : "Tambah produk"}</button>
+        </div> : <ul className="pc-grid">{visible.map(({ p, photos, category }) =>
+          <ProductCard key={p.id + ":" + (photos[0] || "")} item={p} photos={photos} category={category} manage={manage} detail={() => openDetail(p)} />)}</ul>}
+      {loaded && <details className="pc-foot">
+        <summary>Referensi iklan ({ads.length}) · Tag Amazon {tag ? "aktif" : "belum diatur"}</summary>
+        {ads.map((ad) => <p key={ad.id}>{ad.source} · {ad.heroStatus} · {ad.videoUrl ? "Video tersimpan" : "Tanpa video"} · {ad.productId ? "Terhubung ke SKU" : "Belum terhubung"}</p>)}
+      </details>}
+    </div>}
+
+    {add && <CatalogDialog title="Tambah produk" onClose={close}>
+      <fieldset className="pc-form" disabled={locked}>
+        {messages}
+        <form onSubmit={(e) => {
+          e.preventDefault();
+          const url = new FormData(e.currentTarget).get("url");
+          void run("Mengimpor…", async () => {
+            const result = await send("import", { url });
+            finishAdd();
+            setNote(result.warning || (result.product ? "Produk berhasil diimpor." : "Referensi iklan disimpan."));
+          });
+        }}>
+          <label>Impor dari tautan<input name="url" type="url" required placeholder="Link toko, Meta Ad Library, atau TikTok Creative Center" /></label>
+          <small>Link iklan disimpan sebagai referensi terpisah.</small>
+          <button className="pc-primary"><Download size={15} />Impor</button>
+        </form>
+        <form className="pc-section" onSubmit={(e) => {
+          e.preventDefault();
+          void run("Menambahkan produk…", async () => {
+            const result = await send("create", { title: title.trim() });
+            if (!result.product) throw new Error("Produk belum tersimpan.");
+            finishAdd();
+            if (files.length) {
+              manage(result.product);
+              await upload(result.product, files);
+            } else manage(result.product, "edit");
+          });
+        }}>
+          <label>Buat manual<input value={title} onChange={(e) => setTitle(e.target.value)} required placeholder="Nama produk dan varian" /></label>
+          <label className="pc-upload"><ImagePlus size={19} />Pilih hingga 6 foto
+            <input type="file" accept={accepted} multiple onChange={(e) => {
+              const list = [...(e.target.files || [])];
+              if (list.length > 6) { setError("Pilih maksimal 6 foto."); e.target.value = ""; setFiles([]); return; }
+              setFiles(list); setError("");
+            }} /></label>
+          {!!files.length && <div className="pc-files">{files.map((file, i) => <LocalPreview file={file} key={i} />)}</div>}
+          <button className="pc-outline" disabled={!title.trim()}><Plus size={15} />Simpan produk</button>
+        </form>
+      </fieldset>
+    </CatalogDialog>}
+
+    {current && <CatalogDialog title={current.title} onClose={close}>
+      <fieldset className="pc-form" disabled={locked}>
+        <div className="pc-tabs">
+          {(["photos", "edit", "tools"] as const).map((key, i) =>
+            <button key={key} aria-pressed={panel === key} onClick={() => setPanel(key)}>{["Foto", "Edit produk", "Lainnya"][i]}</button>)}
+        </div>
+        {messages}
+        {panel === "photos" && <>
+          <Gallery item={{ name: current.title, photos }} index={index} onChange={setIndex} />
+          <div className="pc-actions">
+            <label className="pc-outline pc-upload"><Upload size={15} />Unggah foto
+              <input type="file" accept={accepted} multiple onChange={(e) => {
+                const list = [...(e.target.files || [])]; e.target.value = "";
+                if (list.length) void run("Mengunggah foto…", () => upload(current, list));
+              }} /></label>
+            {current.images.some((u) => /^https?:/i.test(u)) && <button className="pc-outline" onClick={() => void run("Menyimpan foto…", async () => {
+              await send("localize", { id: current.id }); setIndex(0);
+            })}><Download size={15} />Simpan foto lokal</button>}
+            {img && <>
+              <button className="pc-outline" disabled={current.defaultImageUrl === img} onClick={() => void run("Menyimpan…", async () => {
+                await send("set-default", { id: current.id, mediaUrl: img }); setIndex(0); setNote("Foto utama untuk UGC diperbarui.");
+              })}><Star size={15} />{current.defaultImageUrl === img ? "Foto utama" : "Jadikan utama"}</button>
+              <button className="pc-danger" aria-label="Hapus foto" onClick={() => {
+                if (!window.confirm("Hapus foto ini dari produk?")) return;
+                void run("Menghapus…", async () => { await send("remove-image", { id: current.id, mediaUrl: img }); setIndex(0); });
+              }}><Trash2 size={15} />Hapus foto</button>
+            </>}
+          </div>
+          {img && <details><summary>Bersihkan foto</summary>
+            <form onSubmit={(e) => {
+              e.preventDefault();
+              void run("Memproses foto…", async () => {
+                const result = await send("regen-photo", { id: current.id, mediaUrl: img, instruction: instructions });
+                setIndex(0); setInstructions(""); setNote(result.warning || "Foto baru disimpan sebagai foto utama.");
+              });
+            }}>
+              <input value={instructions} onChange={(e) => setInstructions(e.target.value)} placeholder="Misalnya, buat latar transparan" required />
+              <button className="pc-outline" disabled={!instructions.trim() || photos.length >= 8}>Buat versi baru</button>
+              {photos.length >= 8 && <small>Maksimal 8 foto. Kosongkan satu slot dulu.</small>}
+            </form></details>}
+        </>}
+        {panel === "edit" && <form onSubmit={(e) => {
+          e.preventDefault();
+          void run("Menyimpan…", async () => {
+            await send("patch", { id: current.id, ...edit, features: edit.features.split("\n").map((v) => v.trim()).filter(Boolean) });
+            setNote("Perubahan disimpan.");
+          });
+        }}>
+          <label>Nama produk<input required value={edit.title} onChange={(e) => setEdit({ ...edit, title: e.target.value })} /></label>
+          <div className="pc-columns">
+            <label>Brand<input value={edit.brand} maxLength={80} onChange={(e) => setEdit({ ...edit, brand: e.target.value })} /></label>
+            <label>Harga<input value={edit.price} placeholder="Rp 89.000" onChange={(e) => setEdit({ ...edit, price: e.target.value })} /></label>
+          </div>
+          <label>Kategori<input list="pc-categories" value={edit.category} placeholder={inferCategory(current)} onChange={(e) => setEdit({ ...edit, category: e.target.value })} />
+            <datalist id="pc-categories">{[...new Set([...PRODUCT_CATEGORIES, ...categories])].map((cat) => <option key={cat}>{cat}</option>)}</datalist></label>
+          <label>Tautan afiliasi<input type="url" value={edit.affiliateUrl} placeholder="https://" onChange={(e) => setEdit({ ...edit, affiliateUrl: e.target.value })} /></label>
+          <label>Fakta produk<textarea rows={4} value={edit.features} placeholder="Satu fakta per baris" onChange={(e) => setEdit({ ...edit, features: e.target.value })} /></label>
+          <div className="pc-actions">
+            <button className="pc-primary" disabled={!edit.title.trim()}><Check size={16} />Simpan</button>
+            <button type="button" className="pc-outline" onClick={() => void run("Merapikan…", async () => {
+              const result = await send("tidy-copy", { id: current.id, title: edit.title, features: edit.features.split("\n") });
+              if (result.product) setEdit({ ...edit, features: result.product.features.join("\n") });
+              setNote("Deskripsi dirapikan. Simpan perubahan lainnya secara terpisah.");
+            })}>Rapikan deskripsi</button>
+            {edit.affiliateUrl && <button type="button" className="pc-link" onClick={() => void run("Menyalin…", async () => {
+              await navigator.clipboard.writeText(edit.affiliateUrl); setNote("Link disalin.");
+            })}><Copy size={14} />Salin link</button>}
+          </div>
+        </form>}
+        {panel === "tools" && <>
+          <div className="pc-actions">
+            <Link className="pc-outline" href={"/create/ugc?mode=faceless&product=" + encodeURIComponent(current.id)}>UGC tanpa wajah</Link>
+            <Link className="pc-outline" href={"/create/ugc?tab=carousel&product=" + encodeURIComponent(current.id)}>Carousel</Link>
+            <Link className="pc-outline" href={"/create/characters?product=" + encodeURIComponent(current.id)}>Characters</Link>
+            {/^https?:\/\//i.test(current.affiliateUrl || current.sourceUrl) && <a className="pc-link" href={current.affiliateUrl || current.sourceUrl} target="_blank" rel="noreferrer">Buka toko<ExternalLink size={14} /></a>}
+          </div>
+          <form className="pc-section" onSubmit={(e) => {
+            e.preventDefault();
+            void run("Mencari referensi…", async () => {
+              await send("branded-search", { id: current.id, instagramUsername: handle.trim().replace(/^@/, "") }); openDetail(current, true);
+            });
+          }}>
+            <label>Instagram brand<input placeholder="@official" required value={handle} onChange={(e) => setHandle(e.target.value)} /></label>
+            <div className="pc-actions">
+              <button className="pc-outline">Cari referensi</button>
+              {current.brandedMatches && <button className="pc-link" type="button" onClick={() => openDetail(current, true)}>Lihat referensi</button>}
+            </div>
+          </form>
+          <div className="pc-section pc-row">
+            <button className="pc-link" onClick={() => openDetail(current)}>Detail produk <ArrowUpRight size={15} /></button>
+            <button className="pc-danger" onClick={() => {
+              if (!window.confirm("Hapus “" + current.title + "” dari katalog?")) return;
+              void run("Menghapus…", async () => { await send("delete", { id: current.id }); closeDetail(); });
+            }}><Trash2 size={15} />Hapus produk</button>
+          </div>
+        </>}
+      </fieldset>
+    </CatalogDialog>}
+  </>;
+}
+
+function ProductCard({ item: p, photos, category, manage, detail }: {
+  item: Product; photos: string[]; category: string; manage: (p: Product, panel: Panel, index?: number) => void; detail: () => void;
+}) {
+  const [url, setUrl] = useState("");
+  const index = Math.max(0, photos.indexOf(url));
+  const encoded = encodeURIComponent(p.id);
+  return <li className="pc-card">
+    <div className="pc-image">
+      <button className="pc-view" aria-label={"Lihat foto " + p.title} onClick={() => manage(p, "photos", index)}>
+        {photos.length ? <CatalogImage src={photos[index]} name={p.title} size={480} /> :
+          <span><ImagePlus size={26} />{p.images.length ? "Simpan foto lokal" : "Tambah foto"}</span>}
+      </button>
+      {photos.length > 1 && <>
+        <button className="pc-prev" aria-label="Foto sebelumnya" onClick={() => setUrl(photos[(index + photos.length - 1) % photos.length])}><ChevronLeft size={17} /></button>
+        <button className="pc-next" aria-label="Foto berikutnya" onClick={() => setUrl(photos[(index + 1) % photos.length])}><ChevronRight size={17} /></button>
+      </>}
+      {!!photos.length && <span className="pc-badge"><Images size={13} />{index + 1}/{photos.length}</span>}
+      <button className="pc-more" aria-label={"Lainnya " + p.title} onClick={() => manage(p, "tools", index)}><MoreHorizontal size={17} /></button>
     </div>
-  );
+    <div className="pc-meta">
+      <div className="pc-row">
+        <small>{SHOP[p.provider] || p.provider} · {category}</small>
+        <button className="pc-edit" aria-label={"Edit " + p.title} onClick={() => manage(p, "edit", index)}><Pencil size={14} /></button>
+      </div>
+      <button className="pc-name" title={p.title} onClick={detail}>{p.title}</button>
+      <div className="pc-row"><small>{displayPrice(p) || p.brand || p.providerProductId}</small>
+        <button className="pc-link" onClick={detail}>Detail<ArrowUpRight size={13} /></button></div>
+      <div className="pc-create">
+        <Link href={"/create/ugc?product=" + encoded}><Video size={15} />Buat UGC</Link>
+        <Link href={"/create/short-drama?product=" + encoded} title="Short Drama"><Clapperboard size={15} />Drama</Link>
+      </div>
+    </div>
+  </li>;
 }

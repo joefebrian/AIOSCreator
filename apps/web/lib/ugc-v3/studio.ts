@@ -17,7 +17,7 @@ export const SCENES = [
   { id: "outside", label: "Taman", prompt: "An outdoor park bench in open shade" },
 ] as const;
 export type Hook = (typeof HOOKS)[number]["id"];
-export type Mode = "recreate" | "concept" | "local" | "carousel" | "drama";
+export type Mode = "recreate" | "concept" | "local" | "carousel";
 export type Profile = {
   language: string;
   hint: string;
@@ -77,7 +77,7 @@ export const COPY: Record<TargetLocale, Profile> = {
 
 export type Listing = { state: "missing" | "review" | "unlinked" | "saved" | "ready"; platform?: string; listingId?: string; url?: string; destinationId?: string };
 export type ProductOption = {
-  id: string; skuId: string; name: string; title: string; provider: string; image: string; photos: string[];
+  id: string; skuId: string; name: string; title: string; provider: string; brand?: string; providerProductId?: string; image: string; photos: string[];
   names: Partial<Record<TargetLocale, string>>; listings: Record<TargetMarket, Listing>; facts: string[];
 };
 export type Cast = { id: string; name: string; thumb: string; markets: string[] };
@@ -134,7 +134,7 @@ export function affiliatePost(product: ProductOption, variant: Variant, ai: bool
 }
 
 export function priceEach(recipe: Recipe, unit: number, count: number) {
-  if (recipe.mode === "local" || recipe.mode === "drama") return 0;
+  if (recipe.mode === "local") return 0;
   if (recipe.mode === "carousel") return unit ? count * (unit + 0.04) * 2 : 0;
   // Cost ceiling for one take, including billed reference seconds, voice, and ASR. No automatic paid retakes.
   return (16 + (recipe.mode === "recreate" ? recipe.seconds : 0)) * unit + 0.18;

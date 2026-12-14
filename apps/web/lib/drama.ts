@@ -1,3 +1,4 @@
+import type { StoryContext } from "./drama-story";
 import { randomUUID } from "node:crypto";
 import fs from "node:fs";
 import { dramasFile } from "./paths";
@@ -76,6 +77,7 @@ export type Drama = {
   logline: string;
   hook: string;
   script: string;
+  story?: StoryContext;
   characterId?: string;
   characterName?: string;
   aspect: "9:16";
@@ -225,6 +227,7 @@ function migrateDrama(d: Partial<Drama> & { id: string }): Drama {
     logline: d.logline || "",
     hook: d.hook || "",
     script: d.script || "",
+    story: d.story,
     characterId: d.characterId,
     characterName: d.characterName,
     aspect: "9:16",
@@ -298,6 +301,7 @@ export function upsertDrama(row: Drama) {
 export function createDrama(input: {
   title: string;
   script: string;
+  story?: StoryContext;
   logline?: string;
   characterId?: string;
   characterName?: string;
@@ -311,6 +315,7 @@ export function createDrama(input: {
     logline: (input.logline || "").trim(),
     hook: "",
     script: input.script.trim(),
+    story: input.story,
     characterId: input.characterId,
     characterName: input.characterName,
     aspect: "9:16",

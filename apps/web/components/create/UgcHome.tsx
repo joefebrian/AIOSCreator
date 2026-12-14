@@ -7,9 +7,10 @@ import { useEffect, useRef, useState } from "react";
 import { ArrowRight, Captions, Check, ChevronLeft, ChevronRight, Clapperboard, Download, Film, Globe2, History, Languages, Image as Photo, Play, RotateCcw, Video } from "lucide-react";
 import { isTargetMarket, type TargetLocale, type TargetMarket } from "@/lib/markets";
 import {
-  COPY, draftLines, INITIAL, isActive, marketById, priceEach, SCENES,
+  COPY, draftLines, INITIAL, isActive, marketById, priceEach,
   type Batch, type Listing, type ProductOption, type Recipe, type RequestPack, type StudioData, type Variant,
 } from "@/lib/ugc-v3/studio";
+import { CatalogImage } from "@/components/commerce/ProductGallery";
 import { FactoryControls } from "./FactoryControls";
 import { FactoryHistory, type PreviousVideo } from "./FactoryHistory";
 import "./factory.css";
@@ -36,7 +37,7 @@ function initialDraft(props: Props, data: Data): Draft {
   let saved: Draft | undefined;
   try { saved = JSON.parse(localStorage.getItem(keyFor(props.tab)) || "null") || undefined; } catch { /* storage unavailable */ }
   const tab = props.tab;
-  const mode = tab === "carousel" ? "carousel" : tab === "drama" ? "drama" : "recreate";
+  const mode = tab === "carousel" ? "carousel" : "recreate";
   const recipe = { ...INITIAL, mode, starterId: data.presets[0]?.id || "", ...saved?.recipe } as Recipe;
   const product = data.products.find((item) => item.id === (props.productId || recipe.productId));
   recipe.productId = product?.id || "";
@@ -64,7 +65,7 @@ function initialDraft(props: Props, data: Data): Draft {
 }
 
 function editKey(recipe: Recipe, locale: string) {
-  return JSON.stringify([recipe.productId, locale, recipe.mode === "carousel" ? recipe.starterId : recipe.mode === "drama" ? "drama" : "video"]);
+  return JSON.stringify([recipe.productId, locale, recipe.mode === "carousel" ? recipe.starterId : "video"]);
 }
 
 export function UgcHome(props: Props) {
@@ -106,17 +107,16 @@ function Workspace(props: Props & { initial: Data }) {
   const clip = data.samples.find((item) => item.id === recipe.clipId);
   const preset = data.presets.find((item) => item.id === recipe.starterId);
   const carousel = recipe.mode === "carousel";
-  const drama = recipe.mode === "drama";
   const local = recipe.mode === "local";
-  const cloudVideo = !local && !carousel && !drama;
+  const cloudVideo = !local && !carousel;
   const needsClip = local || recipe.mode === "recreate";
-  const needFace = !recipe.keepActor && !drama && !local && recipe.engine !== "photos" && recipe.people === "face";
+  const needFace = !recipe.keepActor && !local && recipe.engine !== "photos" && recipe.people === "face";
   const engine = (carousel ? data.engines : data.videoEngines).find((item) => item.id === recipe.engine);
   const variants = selected.map((market): Variant => {
     const target = marketById(market);
     const locale = target.locales.find((id) => id === locales[market]) || target.locales[0];
     const lines = product ? draftLines(recipe, product, locale, preset) : [];
-    return { market, locale, characterId: needFace || drama ? cast[market] || "" : "",
+    return { market, locale, characterId: needFace ? cast[market] || "" : "",
       lines: lines.map((line, i) => edits[editKey(recipe, locale)]?.[i] ?? line) };
   });
   const pack: RequestPack = { ...recipe, variants };
@@ -134,14 +134,13 @@ function Workspace(props: Props & { initial: Data }) {
     : needsClip && (recipe.start < 0 || !Number.isInteger(recipe.start) || !Number.isInteger(recipe.seconds) || recipe.seconds < 3 || recipe.seconds > (local ? 30 : 12) ||
         (clip?.seconds && recipe.start + recipe.seconds > Math.floor(clip.seconds))) ? "Periksa durasi dan awal cuplikan."
     : recipe.mode === "recreate" && clip?.skillId === "unbox" ? "Pilih referensi lain. Unboxing perlu foto kemasan tertutup."
-    : !local && !drama && !product.image ? "Simpan foto produk di katalog dulu."
-    : !local && !drama && !engine?.available ? "Pilih model yang tersedia."
-    : drama && variant.characterId && missingCast.includes(variant) ? "Periksa izin kreator untuk " + current + "."
+    : !local && !product.image ? "Simpan foto produk di katalog dulu."
+    : !local && !engine?.available ? "Pilih model yang tersedia."
     : needFace && missingCast.length ? "Pilih kreator untuk " + missingCast.map((row) => row.market).join(", ") + "."
     : variants.some((row) => row.lines.some((line) => !line.trim() || line.length > (carousel || local ? 90 : 140))) ? "Periksa panjang teks di tiap negara."
     : cloudVideo && variants.some((row) => row.lines.join(" ").length > 260 || row.lines.join(" ").trim().split(/\s+/).length > 42) ? "Ringkas naskah tiap negara ke 42 kata dan 260 karakter."
     : !canPay || (carousel && price > data.carouselBudget + 0.0001) ? "Lewat batas biaya. Kurangi jumlah negara atau cek Usage."
-    : active && !drama ? "Ada batch yang masih berjalan." : "";
+    : active ? "Ada batch yang masih berjalan." : "";
 
   useEffect(() => {
     try { localStorage.setItem(keyFor(props.tab), JSON.stringify(draft)); } catch { /* editing still works */ }
@@ -237,15 +236,10 @@ function Workspace(props: Props & { initial: Data }) {
     finally { setReview(false); setBusy(false); document.querySelector("main")?.scrollTo(0, 0); }
   }
 
-  function openDrama() {
-    if (!product) return;
-    const scene = SCENES.find((item) => item.id === recipe.scene)?.prompt;
-    const script = [`15-second affiliate short set in ${country.label}. Write dialogue in ${profile.language}.`,
-      `Location: ${scene}. Open with a question or visual mystery. Introduce a small everyday conflict, reveal the product, then resolve it. Keep this opening line and CTA.`,
-      ...variant.lines, "Do not invent results, testimonials, or prices.", profile.disclosure].join("\n");
-    sessionStorage.setItem("aios.drama-brief", JSON.stringify({ title: product.name + " · " + variant.market, script, characterId: variant.characterId }));
-    router.push("/create/short-drama?from=factory");
-  }
+  const dramaParams = new URLSearchParams({ from: "factory", market: variant.market, locale: variant.locale });
+  if (product) dramaParams.set("product", product.id);
+  if (variant.characterId) dramaParams.set("character", variant.characterId);
+  if (recipe.scene !== "match") dramaParams.set("scene", recipe.scene);
 
   function saveBrief() {
     const url = URL.createObjectURL(new Blob([JSON.stringify(pack, null, 2)], { type: "application/json" }));
@@ -259,8 +253,8 @@ function Workspace(props: Props & { initial: Data }) {
       <h1>UGC Factory</h1>
       <nav className="fc-tabs" aria-label="Format">
         {tabs.map(({ id, label, icon: Icon }) => <Link key={id} aria-current={!history && props.tab === id ? "page" : undefined}
-          href={`/create/ugc?tab=${id}${product ? "&product=" + encodeURIComponent(product.id) : ""}`}
-          onClick={(event) => { if (props.tab === id) { event.preventDefault(); setHistory(false); } else if (!event.metaKey && !event.ctrlKey) carryDraft(id); }}><Icon size={16} />{label}</Link>)}
+          href={id === "drama" ? "/create/short-drama?" + dramaParams : `/create/ugc?tab=${id}${product ? "&product=" + encodeURIComponent(product.id) : ""}`}
+          onClick={(event) => { if (props.tab === id) { event.preventDefault(); setHistory(false); } else if (id !== "drama" && !event.metaKey && !event.ctrlKey) carryDraft(id); }}><Icon size={16} />{label}</Link>)}
       </nav>
       <button className="fc-secondary" aria-pressed={history} onClick={() => props.tab === "history" ? router.push("/create/ugc") : setHistory(!history)}><History size={16} />{history ? "Kembali" : "Hasil"}{active && <i className="fc-live" />}</button>
     </header>
@@ -299,7 +293,7 @@ function Workspace(props: Props & { initial: Data }) {
               <div className="fc-monitor">
                 <div className="fc-screen" style={{ aspectRatio: carousel && preset?.aspect === "4:5" ? "4 / 5" : "9 / 16" }}>
                   {needsClip && clip ? <ClipPlayer src={clip.videoUrl} start={recipe.start} seconds={recipe.seconds} /> :
-                    product?.image ? <img src={product.photos[slide % product.photos.length]} alt={product.name} /> :
+                    product?.image ? <CatalogImage src={carousel ? product.photos[slide % product.photos.length] : product.image} name={product.name} size={480} /> :
                     <div className="fc-blank"><Film size={36} strokeWidth={1.35} /><span>{needsClip ? "Pilih video" : "Pilih produk"}</span></div>}
                   {showText && variant.lines.length > 0 && <div className="fc-subtitle" lang={variant.locale}>{variant.lines[slide]}</div>}
                 </div>
@@ -309,18 +303,18 @@ function Workspace(props: Props & { initial: Data }) {
                   <button aria-label="Berikutnya" disabled={slide >= variant.lines.length - 1} onClick={() => setSlide(slide + 1)}><ChevronRight size={17} /></button>
                   <button aria-label="Teks pratinjau" aria-pressed={showText} onClick={() => setShowText(!showText)}><Captions size={18} /></button>
                 </div>
-                <small>{needsClip && clip ? `Referensi · ${recipe.start}–${recipe.start + recipe.seconds} dtk` : "Pratinjau teks"}</small>
+                <small>{needsClip && clip ? `Referensi · ${recipe.start}–${recipe.start + recipe.seconds} dtk` : product?.image ? (carousel ? "Foto katalog · Pratinjau teks" : "Foto utama · Pratinjau teks") : "Pratinjau teks"}</small>
               </div>
               <div className="fc-lines">
-                {(needFace || drama) && <>
+                {needFace && <>
                   <label>Kreator untuk {current}
                     <select aria-label={"Kreator " + current} value={variant.characterId} onChange={(e) => setDraft({ ...draft, cast: { ...cast, [current]: e.target.value } })}>
-                      <option value="">{drama ? "Pilih nanti" : "Pilih kreator"}</option>
+                      <option value="">Pilih kreator</option>
                       {data.characters.map((item) => <option key={item.id} value={item.id} disabled={!item.markets.includes(current) || !item.thumb}>{item.name}{!item.thumb ? " · Tanpa foto" : !item.markets.includes(current) ? " · Cek izin" : ""}</option>)}
                     </select>
                   </label>
                   <div className="fc-between">
-                    {character?.thumb && <img src={character.thumb} alt={character.name} className="fc-avatar" />}
+                    {character?.thumb && <span className="fc-avatar overflow-hidden"><CatalogImage src={character.thumb} name={character.name} size={120} /></span>}
                     <Link href="/create/characters">Kelola kreator</Link>
                     {character && selected.length > 1 && <button className="fc-link" onClick={() => {
                       const all = { ...cast };
@@ -331,7 +325,7 @@ function Workspace(props: Props & { initial: Data }) {
                 </>}
                 {!product && <p className="fc-muted">Setelah produk dipilih, edit pembuka, isi dan ajakan untuk tiap negara di sini.</p>}
                 {variant.lines.map((line, i) => {
-                  const label = carousel ? `Slide ${i + 1} · ${preset?.roles[i] || ""}` : ["Hook", drama ? "Konflik & produk" : "Produk", "CTA"][i];
+                  const label = carousel ? `Slide ${i + 1} · ${preset?.roles[i] || ""}` : ["Hook", "Produk", "CTA"][i];
                   return <div key={i}>
                     <div className="fc-between">
                       <button className="fc-label" aria-pressed={i === slide} onClick={() => setSlide(i)}>{label}</button>
@@ -348,14 +342,13 @@ function Workspace(props: Props & { initial: Data }) {
             </div>
             {product && link && <ShopNote product={product} link={link} variant={variant} />}
             <div className="fc-block fc-submit">
-              {!drama && <div className="fc-between"><span>{selected.length} negara · {carousel ? (preset?.roles.length || 0) * selected.length + " slide" : selected.length + " video"}</span>
-                <strong>{price > 0 ? "Estimasi maks. " : "Lokal "}{"$" + price.toFixed(2)}</strong></div>}
+              <div className="fc-between"><span>{selected.length} negara · {carousel ? (preset?.roles.length || 0) * selected.length + " slide" : selected.length + " video"}</span>
+                <strong>{price > 0 ? "Estimasi maks. " : "Lokal "}{"$" + price.toFixed(2)}</strong></div>
               {price > 0 && <p className="fc-muted">{carousel ? "Termasuk pemeriksaan dan cadangan satu percobaan ulang per slide." : "Termasuk durasi referensi, satu render, suara dan pemeriksaan. Tidak ada render ulang otomatis."}</p>}
               {issue && <p className="fc-muted" role="status">{issue}</p>}
               <button className="fc-primary" disabled={!!issue || busy} onClick={() => {
-                setError(""); if (drama) openDrama(); else { setConsent(false); setReview(true); }
-              }}>{drama ? "Buka Short Drama · " + current : "Tinjau " + selected.length + " versi"}<ArrowRight size={16} /></button>
-              {drama && <Link href="/create/short-drama">Lihat proyek drama</Link>}
+                setError(""); setConsent(false); setReview(true);
+              }}>{"Tinjau " + selected.length + " versi"}<ArrowRight size={16} /></button>
             </div>
           </section>
           <div className="fc-between fc-muted"><Link href="/create/ugc/legacy">Wizard lanjutan</Link><Link href="/system/usage">Usage{data.budget != null ? " · Sisa $" + data.budget.toFixed(2) : ""}</Link></div>
