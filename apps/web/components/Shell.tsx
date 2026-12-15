@@ -34,6 +34,7 @@ const GROUPS: { label: string; items: { href: string; label: string }[] }[] = [
     label: "Intelligence",
     items: [
       { href: "/intelligence/research", label: "Research" },
+      { href: "/intelligence/video-analysis", label: "Video Analysis" },
       { href: "/intelligence/trends", label: "Trends" },
       { href: "/intelligence/opportunities", label: "Opportunities" },
     ],
@@ -232,7 +233,7 @@ export function Shell({ children }: { children: React.ReactNode }) {
         <main className={cn("min-h-0 min-w-0 flex-1", studio ? "h-full overflow-hidden bg-[#0e1014]" : "overflow-y-auto bg-[#F3F4F8]")}>
           {children}
         </main>
-        {path === "/" || path === "/create/short-drama" || studio || characterWorkspace || factory || productCatalog || affiliatePrograms || campaigns || motionBoard || freestyle ? null : (
+        {path === "/" || path === "/create/short-drama" || path === "/intelligence/video-analysis" || studio || characterWorkspace || factory || productCatalog || affiliatePrograms || campaigns || motionBoard || freestyle ? null : (
           <div className="hidden h-full shrink-0 xl:block">
             <Inspector />
           </div>
