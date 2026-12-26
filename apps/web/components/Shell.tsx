@@ -7,7 +7,43 @@ import { cn } from "@/lib/cn";
 import { BrandLogo } from "@/components/BrandLogo";
 import { GpuHeader, GpuProvider } from "@/components/GpuStatus";
 import { Inspector } from "@/components/Inspector";
-import { Menu, PanelLeft, PanelLeftClose } from "lucide-react";
+import {
+  Boxes,
+  CalendarDays,
+  ChartColumn,
+  Circle,
+  Clapperboard,
+  Cpu,
+  DollarSign,
+  Factory,
+  FolderOpen,
+  Gauge,
+  Handshake,
+  House,
+  Library,
+  Lightbulb,
+  Megaphone,
+  Menu,
+  MessageCircle,
+  Package,
+  PanelLeft,
+  PanelLeftClose,
+  PersonStanding,
+  Rocket,
+  ScanSearch,
+  Search,
+  Send,
+  Settings,
+  ShieldCheck,
+  Shirt,
+  TrendingUp,
+  UserRound,
+  Users,
+  Video,
+  WandSparkles,
+  Workflow,
+  type LucideIcon,
+} from "lucide-react";
 
 const NAV_HIDDEN_KEY = "creatoros.navHidden";
 
@@ -87,6 +123,39 @@ const GROUPS: { label: string; items: { href: string; label: string }[] }[] = [
   },
 ];
 
+const NAV_ICONS: Record<string, LucideIcon> = {
+  "/": House,
+  "/create/ugc": Factory,
+  "/commerce/products": Package,
+  "/create/characters": UserRound,
+  "/create/short-drama": Clapperboard,
+  "/intelligence/research": Search,
+  "/intelligence/video-analysis": ScanSearch,
+  "/intelligence/trends": TrendingUp,
+  "/intelligence/opportunities": Lightbulb,
+  "/commerce/programs": Handshake,
+  "/commerce/campaigns": Megaphone,
+  "/create/video": Video,
+  "/create/ugc-generator/fashion": Shirt,
+  "/create/studio": WandSparkles,
+  "/create/motion": PersonStanding,
+  "/create/motion-library": Library,
+  "/create/assets": FolderOpen,
+  "/distribute/calendar": CalendarDays,
+  "/distribute/queue": Send,
+  "/distribute/accounts": Users,
+  "/grow/engagement": MessageCircle,
+  "/grow/analytics": ChartColumn,
+  "/grow/revenue": DollarSign,
+  "/grow/engine": Rocket,
+  "/system/workflows": Workflow,
+  "/system/usage": Gauge,
+  "/system/models": Boxes,
+  "/system/comfyui": Cpu,
+  "/system/rights": ShieldCheck,
+  "/system/settings": Settings,
+};
+
 function isDesktopNav() {
   return window.matchMedia("(min-width: 768px)").matches;
 }
@@ -98,29 +167,29 @@ function navActive(path: string, href: string) {
 
 function NavLinks({
   path,
-  studio,
   onClick,
 }: {
   path: string;
-  studio: boolean;
   onClick?: () => void;
 }) {
   const router = useRouter();
   return (
     <>
       {GROUPS.map((group) => (
-        <div key={group.label || "home"} className="mb-5">
+        <div key={group.label || "home"} className="mb-5 last:mb-0">
           {group.label ? (
-            <p className="mb-1.5 px-2.5 text-[10px] font-semibold tracking-[0.16em] text-[#9CA3AF] uppercase">
+            <p className="mb-1.5 px-2.5 text-[11px] font-medium text-white/50">
               {group.label}
             </p>
           ) : null}
           {group.items.map((item) => {
             const active = navActive(path, item.href);
+            const Icon = NAV_ICONS[item.href] ?? Circle;
             return (
               <Link
                 key={item.href}
                 href={item.href}
+                aria-current={active ? "page" : undefined}
                 onClick={(event) => {
                   onClick?.();
                   const samePage =
@@ -132,17 +201,27 @@ function NavLinks({
                   router.push(item.href);
                 }}
                 className={cn(
-                  "mb-0.5 flex items-center rounded-lg px-2.5 py-1.5 text-[13px] transition",
-                  studio
-                    ? active
-                      ? "bg-white/10 font-semibold text-white"
-                      : "text-white/55 hover:bg-white/5 hover:text-white"
-                    : active
-                      ? "bg-[#7C6CFF]/10 font-semibold text-[#7C6CFF]"
-                      : "text-[#374151] hover:bg-[#F3F4F8]",
+                  "group mb-0.5 flex h-10 items-center gap-2.5 rounded-lg px-2.5 text-[13px] transition-colors duration-150 md:h-8",
+                  active ? "bg-[#7C6CFF]/20 font-medium" : "[&:hover]:bg-white/[0.06]",
                 )}
               >
-                {item.label}
+                <Icon
+                  size={16}
+                  strokeWidth={1.75}
+                  aria-hidden
+                  className={cn(
+                    "shrink-0 transition-colors duration-150",
+                    active ? "text-[#A99DFF]" : "text-white/50 [.group:hover_&]:text-white/80",
+                  )}
+                />
+                <span
+                  className={cn(
+                    "truncate transition-colors duration-150",
+                    active ? "text-white" : "text-white/75 [.group:hover_&]:text-white",
+                  )}
+                >
+                  {item.label}
+                </span>
               </Link>
             );
           })}
@@ -209,13 +288,8 @@ export function Shell({ children }: { children: React.ReactNode }) {
       {menu ? (
         <div className="fixed inset-0 z-40 md:hidden">
           <button type="button" className="absolute inset-0 bg-black/40" onClick={() => setMenu(false)} />
-          <div
-            className={cn(
-              "relative h-full w-[min(82vw,18.5rem)] overflow-y-auto px-3 py-5 shadow-xl",
-              studio ? "bg-[#12151c]" : "bg-white",
-            )}
-          >
-            <NavLinks path={path} studio={studio} onClick={() => setMenu(false)} />
+          <div className="relative h-full w-[min(82vw,18.5rem)] overflow-y-auto bg-[#070B1A] px-3 pt-4 pb-16 shadow-xl [scrollbar-width:thin] [scrollbar-color:rgba(255,255,255,0.16)_transparent]">
+            <NavLinks path={path} onClick={() => setMenu(false)} />
           </div>
         </div>
       ) : null}
@@ -223,12 +297,11 @@ export function Shell({ children }: { children: React.ReactNode }) {
         <nav
           id="app-nav"
           className={cn(
-            "hidden w-[232px] shrink-0 overflow-y-auto border-r px-3 py-5 md:block",
+            "hidden w-[232px] shrink-0 overflow-y-auto border-r border-white/10 bg-[#070B1A] px-3 pt-4 pb-16 md:block [scrollbar-width:thin] [scrollbar-color:rgba(255,255,255,0.16)_transparent]",
             navHidden && "md:hidden",
-            studio ? "border-white/10 bg-[#12151c]" : "border-[#E6E8EE] bg-white",
           )}
         >
-          <NavLinks path={path} studio={studio} />
+          <NavLinks path={path} />
         </nav>
         <main className={cn("min-h-0 min-w-0 flex-1", studio ? "h-full overflow-hidden bg-[#0e1014]" : "overflow-y-auto bg-[#F3F4F8]")}>
           {children}
