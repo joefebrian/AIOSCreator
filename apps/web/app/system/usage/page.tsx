@@ -2,7 +2,8 @@
 
 import Link from "next/link";
 import { useEffect, useState } from "react";
-import { Page, Pill, Surface } from "@/components/ui";
+import { ChevronDown } from "lucide-react";
+import { cn } from "@/lib/cn";
 import { GROK_IMAGINE_QUOTE, grokImagineStillUsd, grokImagineVideoUsd, money } from "@/lib/cloud-rates";
 
 type ModelRow = {
@@ -96,6 +97,24 @@ const RANGES = [
   { days: 0, label: "All" },
 ];
 
+const CARD = "overflow-hidden rounded-xl border border-[#E6E8EE] bg-white";
+const H2 = "text-[15px] font-semibold text-[#0B0F2B]";
+const TH = "px-5 py-2.5 text-[13px] font-medium text-[#4B5563]";
+const NUM = "text-right tabular-nums";
+const CONTROL =
+  "h-10 rounded-lg border border-[#D8DCE6] bg-white px-3 text-sm! font-normal! text-[#0B0F2B] tabular-nums outline-none transition-colors focus:border-[#652DFF] focus:ring-2 focus:ring-[#652DFF]/25";
+const BUTTON =
+  "h-10 shrink-0 rounded-lg border border-[#D8DCE6] bg-white px-4 text-[13px]! font-semibold! text-[#0B0F2B] transition-colors [&:hover]:border-[#652DFF] [&:hover]:text-[#652DFF]";
+const SUMMARY =
+  "flex cursor-pointer list-none items-center justify-between gap-4 px-5 py-4 [&::-webkit-details-marker]:hidden";
+
+const PERIOD_TEXT: Record<Cap["period"], string> = { month: "this month", "7d": "in 7 days", "30d": "in 30 days", all: "all time" };
+
+function rateText(usd: number, unit?: string) {
+  if (unit === "token") return usd ? `${money(usd * 1_000_000)} / 1M tokens` : "See note";
+  return `${money(usd)} / ${unit || "unit"}`;
+}
+
 function unitLabel(unit?: string, n?: number) {
   if (!unit) return "—";
   const count = n ?? 0;
@@ -123,98 +142,54 @@ export default function UsagePage() {
       })
       .catch((err) => setError(err instanceof Error ? err.message : String(err)));
   }, [days]);
+  const cap = data?.cap;
+  const accounts = (data?.accounts || [])
+    .filter((a) => a.ready || a.weekOk || a.weekFail)
+    .sort((a, b) => b.spendUsd - a.spendUsd);
+  const activeAccounts = accounts.filter((a) => a.weekOk || a.weekFail || typeof a.lastBalanceUsd === "number");
+  const idleAccounts = accounts.filter((a) => !activeAccounts.includes(a));
+  const imagineRows = [
+    { job: "New image, 2K low", usd: grokImagineStillUsd(0), unit: "images" },
+    { job: "Edit image, 1 reference", usd: grokImagineStillUsd(1), unit: "edits" },
+    { job: "Edit image, 2 references", usd: grokImagineStillUsd(2), unit: "edits" },
+    { job: "Video from image, 6s 720p", usd: grokImagineVideoUsd(6, 1).usd, unit: "clips" },
+    { job: "Video from image, 15s 720p", usd: grokImagineVideoUsd(15, 1).usd, unit: "clips" },
+  ];
+  const num = (value: string) => (data ? value : "…");
 
   return (
-    <Page
-      kicker="SYSTEM · USAGE"
-      title="Spend"
-      description={
-        <>
-          Yang CreatorOS beneran kirim dari PC ini — bukan dashboard vendor. $ = list rate (Wan Prime 720P $0.14/s).
-          Fail Wan tidak ditagih. Invoice Alibaba/Kling/fal bisa beda. Keys di{" "}
-          <Link href="/system/settings" className="font-semibold text-[#652DFF]">
-            Settings
+    <div className="mx-auto max-w-[1440px] px-4 py-8 md:px-8">
+      <header>
+        <h1 className="text-2xl font-bold tracking-tight text-[#0B0F2B]">Usage</h1>
+        <p className="mt-1.5 max-w-[90ch] text-sm leading-relaxed text-[#4B5563]">
+          Paid jobs sent from this PC, priced at list rates. Your provider invoice may differ. API keys are in{" "}
+          <Link href="/system/settings" className="font-semibold underline decoration-[#652DFF]/40 underline-offset-4">
+            <span className="text-[#652DFF]">Settings</span>
           </Link>
           .
-        </>
-      }
-    >
-      {error ? <p className="text-[12px] text-red-600">{error}</p> : null}
-
-      <Surface className="mb-6">
-        <p className="text-[11px] font-semibold tracking-[0.16em] text-[#9CA3AF]">GROK IMAGINE · WHAT WE SEND</p>
-        <p className="mt-1 text-[13px] text-[#4B5563]">
-          Stills: <span className="font-semibold">{GROK_IMAGINE_QUOTE.imageModel}</span> — auto 1K medium
-          (face/SKU) or 2K low (poster), both $0.06. Video:{" "}
-          <span className="font-semibold">{GROK_IMAGINE_QUOTE.videoModel}</span> · 720p 9:16. Not V1.
         </p>
-        <div className="mt-4 overflow-x-auto">
-          <table className="w-full min-w-[32rem] text-left text-[13px]">
-            <thead>
-              <tr className="text-[11px] font-semibold tracking-[0.12em] text-[#9CA3AF]">
-                <th className="pb-2 font-semibold">Job</th>
-                <th className="pb-2 font-semibold">Bill</th>
-                <th className="pb-2 font-semibold">On $10 cap</th>
-              </tr>
-            </thead>
-            <tbody className="text-[#111827]">
-              <tr className="border-t border-[#E6E8EE]">
-                <td className="py-2">Still generate · auto 2K low</td>
-                <td>{money(grokImagineStillUsd(0))}</td>
-                <td>~{Math.floor(10 / grokImagineStillUsd(0))} stills</td>
-              </tr>
-              <tr className="border-t border-[#E6E8EE]">
-                <td className="py-2">Still edit · auto 1K medium · 1 ref</td>
-                <td>{money(grokImagineStillUsd(1))}</td>
-                <td>~{Math.floor(10 / grokImagineStillUsd(1))} edits</td>
-              </tr>
-              <tr className="border-t border-[#E6E8EE]">
-                <td className="py-2">Still edit · auto 1K medium · 2 refs</td>
-                <td>{money(grokImagineStillUsd(2))}</td>
-                <td>~{Math.floor(10 / grokImagineStillUsd(2))} edits</td>
-              </tr>
-              <tr className="border-t border-[#E6E8EE]">
-                <td className="py-2">I2V 6s 720p + still input</td>
-                <td>{money(grokImagineVideoUsd(6, 1).usd)}</td>
-                <td>~{Math.floor(10 / grokImagineVideoUsd(6, 1).usd)} clips</td>
-              </tr>
-              <tr className="border-t border-[#E6E8EE]">
-                <td className="py-2">I2V 15s 720p + still input</td>
-                <td>{money(grokImagineVideoUsd(15, 1).usd)}</td>
-                <td>~{Math.floor(10 / grokImagineVideoUsd(15, 1).usd)} clips</td>
-              </tr>
-            </tbody>
-          </table>
-        </div>
-        <p className="mt-3 text-[12px] text-[#6B7280]">
-          2.0 output: 1K low $0.04 · 1K medium $0.06 · 2K low $0.06 · 2K medium $0.08. Image input $0.01. Text free. Video 1.5:
-          480p $0.08/s · 720p $0.14/s · 1080p $0.25/s.
-        </p>
-      </Surface>
+      </header>
 
-      {data?.cap ? (
-        <div
-          className={`rounded-2xl border px-4 py-3 ${
-            data.cap.blocked
-              ? "border-red-200 bg-[#FEF2F2]"
-              : data.cap.warn
-                ? "border-amber-200 bg-[#FFFBEB]"
-                : "border-[#E6E8EE] bg-white"
-          }`}
+      {error ? <p role="alert" className="mt-5 rounded-lg bg-[#FEF2F2] px-4 py-3 text-sm text-[#B91C1C]">{error}</p> : null}
+
+      {cap ? (
+        <section
+          aria-label="Spend cap"
+          className={cn(
+            "mt-6 rounded-xl border p-5 md:p-6",
+            cap.blocked ? "border-red-200 bg-[#FEF2F2]" : cap.warn ? "border-amber-200 bg-[#FFFBEB]" : "border-[#E6E8EE] bg-white",
+          )}
         >
-          <div className="flex flex-wrap items-end justify-between gap-3">
-            <div>
-              <p className="text-[11px] font-semibold tracking-[0.16em] text-[#9CA3AF]">SPEND CAP · PAID CLOUD</p>
-              <p className="mt-1 text-sm font-semibold">{data.cap.message}</p>
-              <div className="mt-2 h-2 w-64 max-w-full overflow-hidden rounded-full bg-[#F3F4F8]">
-                <div
-                  className={`h-full ${data.cap.blocked ? "bg-red-500" : data.cap.warn ? "bg-amber-500" : "bg-[#652DFF]"}`}
-                  style={{ width: `${Math.min(100, Math.round(data.cap.pct * 100))}%` }}
-                />
-              </div>
+          <div className="flex flex-wrap items-end justify-between gap-x-10 gap-y-5">
+            <div className="min-w-0">
+              <h2 className={H2}>Spend cap</h2>
+              <p className="mt-2 text-sm text-[#4B5563]">
+                <span className="text-[28px] leading-none font-bold tracking-tight text-[#0B0F2B] tabular-nums">{money(cap.spentUsd)}</span>{" "}
+                of {money(cap.capUsd)} {PERIOD_TEXT[cap.period]}
+              </p>
             </div>
             <form
-              className="flex flex-wrap items-end gap-2"
+              className="flex flex-wrap items-end gap-3"
               onSubmit={(e) => {
                 e.preventDefault();
                 const totalUsd = Number(capDraft);
@@ -238,37 +213,11 @@ export default function UsagePage() {
                   .catch((err) => setCapNote(err instanceof Error ? err.message : String(err)));
               }}
             >
-              <label className="text-[12px] font-semibold text-[#4B5563]">
-                Cap $
-                <input
-                  className="ml-1 w-20 rounded-md border border-[#E6E8EE] px-2 py-1"
-                  value={capDraft}
-                  onChange={(e) => setCapDraft(e.target.value)}
-                />
-              </label>
-              <select
-                className="rounded-md border border-[#E6E8EE] px-2 py-1 text-[12px]"
-                value={data.cap.period}
-                onChange={(e) => {
-                  const period = e.target.value as Cap["period"];
-                  void fetch("/api/settings/usage", {
-                    method: "POST",
-                    headers: { "Content-Type": "application/json" },
-                    body: JSON.stringify({ period, enabled: data.cap!.enabled, totalUsd: data.cap!.capUsd }),
-                  })
-                    .then((r) => r.json())
-                    .then((j) => setData((d) => (d ? { ...d, cap: j.cap } : d)))
-                    .catch(() => undefined);
-                }}
-              >
-                <option value="month">This month</option>
-                <option value="7d">7 days</option>
-                <option value="30d">30 days</option>
-                <option value="all">All time</option>
-              </select>
               <button
                 type="button"
-                className="rounded-full border border-[#E6E8EE] px-3 py-1 text-[12px] font-semibold"
+                role="switch"
+                aria-checked={cap.enabled}
+                className="flex h-10 items-center gap-2.5 pr-2 text-[13px]! font-medium! text-[#374151]"
                 onClick={() => {
                   void fetch("/api/settings/usage", {
                     method: "POST",
@@ -284,222 +233,359 @@ export default function UsagePage() {
                     .catch(() => undefined);
                 }}
               >
-                {data.cap.enabled ? "On" : "Off"}
+                <span aria-hidden className={cn("flex h-5 w-9 items-center rounded-full p-0.5 transition-colors", cap.enabled ? "bg-[#652DFF]" : "bg-[#9CA3AF]")}>
+                  <span className={cn("h-4 w-4 rounded-full bg-white transition-transform", cap.enabled && "translate-x-4")} />
+                </span>
+                Block jobs over the cap
               </button>
-              <button type="submit" className="rounded-full bg-[#652DFF] px-3 py-1 text-[12px] font-semibold text-white">
+              <label className="text-[13px] font-medium text-[#374151]">
+                Period
+                <select
+                  className={cn(CONTROL, "mt-1.5 block w-36")}
+                  value={cap.period}
+                  onChange={(e) => {
+                    const period = e.target.value as Cap["period"];
+                    void fetch("/api/settings/usage", {
+                      method: "POST",
+                      headers: { "Content-Type": "application/json" },
+                      body: JSON.stringify({ period, enabled: data.cap!.enabled, totalUsd: data.cap!.capUsd }),
+                    })
+                      .then((r) => r.json())
+                      .then((j) => setData((d) => (d ? { ...d, cap: j.cap } : d)))
+                      .catch(() => undefined);
+                  }}
+                >
+                  <option value="month">This month</option>
+                  <option value="7d">7 days</option>
+                  <option value="30d">30 days</option>
+                  <option value="all">All time</option>
+                </select>
+              </label>
+              <label className="text-[13px] font-medium text-[#374151]">
+                Cap (USD)
+                <input
+                  className={cn(CONTROL, "mt-1.5 block w-24")}
+                  inputMode="decimal"
+                  value={capDraft}
+                  onChange={(e) => setCapDraft(e.target.value)}
+                />
+              </label>
+              <button type="submit" className={BUTTON}>
                 Save
               </button>
             </form>
           </div>
-          {capNote ? <p className="mt-2 text-[11px] text-[#6B7280]">{capNote}</p> : null}
-          <p className="mt-2 text-[11px] text-[#9CA3AF]">
-            Blocks Wan / GPT Image / Kling / fal / Seedance / Qwen script when the next job would pass the cap. Local 3060
-            is free. Warns at 80%.
+          <div className="mt-5 h-2 overflow-hidden rounded-full bg-[#E6E8EE]">
+            <div
+              className={cn("h-full rounded-full", cap.blocked ? "bg-red-500" : cap.warn ? "bg-amber-500" : "bg-[#652DFF]")}
+              style={{ width: `${Math.min(100, Math.round(cap.pct * 100))}%` }}
+            />
+          </div>
+          <p className="mt-3 text-[13px] leading-relaxed text-[#4B5563]">
+            {cap.blocked || cap.warn || !cap.enabled ? <span className="font-semibold text-[#0B0F2B]">{cap.message} </span> : null}
+            When on, paid cloud jobs stop before they pass the cap. You get a warning at 80%. Local GPU jobs are free.
           </p>
-        </div>
+          <p aria-live="polite" className="text-[13px] text-[#4B5563]">{capNote}</p>
+        </section>
       ) : null}
 
-      <div className="flex flex-wrap gap-1.5">
-        {RANGES.map((r) => (
-          <button
-            key={r.label}
-            type="button"
-            onClick={() => setDays(r.days)}
-            className={
-              days === r.days
-                ? "rounded-full bg-[#652DFF] px-3 py-1 text-[12px] font-semibold text-white"
-                : "rounded-full border border-[#E6E8EE] bg-white px-3 py-1 text-[12px] font-semibold text-[#4B5563]"
-            }
-          >
-            {r.label}
-          </button>
-        ))}
-      </div>
+      <section aria-label="Activity" className="mt-8">
+        <div className="flex flex-wrap items-center justify-between gap-3">
+          <h2 className="text-lg font-semibold tracking-tight text-[#0B0F2B]">Activity</h2>
+          <div role="group" aria-label="Time range" className="flex rounded-lg border border-[#D8DCE6] bg-white p-1">
+            {RANGES.map((r) => (
+              <button
+                key={r.label}
+                type="button"
+                aria-pressed={days === r.days}
+                onClick={() => setDays(r.days)}
+                className={cn(
+                  "h-8 rounded-md px-3.5 text-[13px]! font-medium! transition-colors",
+                  days === r.days ? "bg-[#652DFF]/10 text-[#5424D6]" : "text-[#4B5563] [&:hover]:text-[#0B0F2B]",
+                )}
+              >
+                {r.label}
+              </button>
+            ))}
+          </div>
+        </div>
 
-      <div className="mt-4 grid gap-3 sm:grid-cols-2 xl:grid-cols-4">
-        <Stat
-          label="Script_UGC"
-          value={money(data?.scriptUgc?.spendUsd || 0)}
-          hint={`${data?.scriptUgc?.ok ?? 0} ok · ${(data?.scriptUgc?.tokens ?? 0).toLocaleString()} tok · Astra`}
-        />
-        <Stat label="Spend" value={money(data?.spendUsd || 0)} hint="ok jobs × list rate" />
-        <Stat label="$ / result" value={money(data?.costPerOk || 0)} hint="spend ÷ ok" />
-        <Stat label="OK" value={String(data?.ok ?? 0)} hint={`${data?.fail ?? 0} fail`} tone="ready" />
-        <Stat label="Calls" value={String(data?.total ?? 0)} hint={`${data?.days || days}d this PC`} />
-      </div>
+        <dl className={cn(CARD, "mt-4 grid grid-cols-2 gap-px bg-[#E6E8EE] lg:grid-cols-4")}>
+          <Stat label="Spend" value={num(money(data?.spendUsd || 0))} hint="Successful jobs only" />
+          <Stat label="Cost per result" value={num(money(data?.costPerOk || 0))} hint="Spend divided by results" />
+          <Stat label="Results" value={num(String(data?.ok ?? 0))} hint={`${data?.fail ?? 0} failed, ${data?.total ?? 0} calls`} />
+          <Stat
+            label="Script writing"
+            value={num(money(data?.scriptUgc?.spendUsd || 0))}
+            hint={`${data?.scriptUgc?.ok ?? 0} scripts, ${(data?.scriptUgc?.tokens ?? 0).toLocaleString()} tokens`}
+          />
+        </dl>
 
-      <section className="mt-8">
-        <h2 className="text-[11px] font-semibold tracking-[0.18em] text-[#9CA3AF]">COST PER RESULT · MODEL</h2>
-        <div className="mt-3 overflow-x-auto rounded-2xl border border-[#E6E8EE] bg-white">
-          <table className="w-full min-w-[860px] text-left text-[12px]">
-            <thead className="border-b border-[#E6E8EE] text-[10px] font-semibold tracking-[0.14em] text-[#9CA3AF]">
-              <tr>
-                <th className="px-3 py-2">Model</th>
-                <th className="px-3 py-2">Provider</th>
-                <th className="px-3 py-2">Rate</th>
-                <th className="px-3 py-2">OK / fail</th>
-                <th className="px-3 py-2">Units</th>
-                <th className="px-3 py-2">Spend</th>
-                <th className="px-3 py-2">$ / result</th>
-              </tr>
-            </thead>
-            <tbody>
-              {(data?.byModel || []).length ? (
-                data!.byModel.map((m) => (
-                  <tr key={m.model} className="border-b border-[#F3F4F8] last:border-0 align-top">
-                    <td className="px-3 py-2.5">
-                      <p className="font-semibold text-[#111827]">{m.label}</p>
-                      <p className="text-[11px] text-[#9CA3AF]">{m.model}</p>
-                    </td>
-                    <td className="px-3 py-2.5 text-[#374151]">{m.providerName}</td>
-                    <td className="px-3 py-2.5 text-[#4B5563]">
-                      {m.rateUsd != null ? `${money(m.rateUsd)} / ${m.unit || "unit"}` : "—"}
-                      {m.rateNote ? <p className="mt-0.5 max-w-xs text-[10px] leading-snug text-[#9CA3AF]">{m.rateNote}</p> : null}
-                    </td>
-                    <td className="px-3 py-2.5">
-                      <span className="font-semibold text-[#15803D]">{m.ok}</span>
-                      <span className="text-[#9CA3AF]"> / </span>
-                      <span className={m.fail ? "font-semibold text-[#B91C1C]" : "text-[#9CA3AF]"}>{m.fail}</span>
-                    </td>
-                    <td className="px-3 py-2.5 text-[#4B5563]">{unitLabel(m.unit, m.units)}</td>
-                    <td className="px-3 py-2.5 font-semibold">{money(m.spendUsd)}</td>
-                    <td className="px-3 py-2.5 font-semibold">{m.ok ? money(m.costPerOk) : "—"}</td>
-                  </tr>
-                ))
+        <div className="mt-6 grid items-start gap-6 xl:grid-cols-[minmax(0,1fr)_340px]">
+          <div className="grid min-w-0 gap-6">
+            <div className={CARD}>
+              <h3 className={cn(H2, "px-5 pt-5 pb-3")}>Cost by model</h3>
+              {data?.byModel?.length ? (
+                <div className="overflow-x-auto">
+                  <table className="w-full min-w-[720px] text-left text-[13px] text-[#374151]">
+                    <thead className="border-b border-[#E6E8EE]">
+                      <tr>
+                        <th className={TH}>Model</th>
+                        <th className={TH}>Rate</th>
+                        <th className={cn(TH, NUM)}>Results</th>
+                        <th className={cn(TH, NUM)}>Failed</th>
+                        <th className={cn(TH, NUM)}>Used</th>
+                        <th className={cn(TH, NUM)}>Spend</th>
+                        <th className={cn(TH, NUM)}>Per result</th>
+                      </tr>
+                    </thead>
+                    <tbody className="divide-y divide-[#E6E8EE]">
+                      {data.byModel.map((m) => (
+                        <tr key={m.model} title={m.rateNote}>
+                          <td className="px-5 py-3">
+                            <p className="font-semibold text-[#0B0F2B]">{m.label}</p>
+                            <p className="mt-0.5 text-[#4B5563]">{m.model}</p>
+                            <p className="mt-0.5 text-[#4B5563]">{m.providerName}</p>
+                          </td>
+                          <td className="px-5 py-3">
+                            <p className="whitespace-nowrap">{m.rateUsd != null ? rateText(m.rateUsd, m.unit) : "—"}</p>
+                            {m.rateNote ? <p className="mt-0.5 max-w-[36ch] text-[#4B5563]">{m.rateNote}</p> : null}
+                          </td>
+                          <td className={cn("px-5 py-3", NUM)}>{m.ok}</td>
+                          <td className={cn("px-5 py-3", NUM, m.fail > 0 && "font-semibold text-[#B91C1C]")}>{m.fail}</td>
+                          <td className={cn("px-5 py-3 whitespace-nowrap", NUM)}>{unitLabel(m.unit, m.units)}</td>
+                          <td className={cn("px-5 py-3 font-semibold text-[#0B0F2B]", NUM)}>{money(m.spendUsd)}</td>
+                          <td className={cn("px-5 py-3", NUM)}>{m.ok ? money(m.costPerOk) : "—"}</td>
+                        </tr>
+                      ))}
+                    </tbody>
+                  </table>
+                </div>
               ) : (
-                <tr>
-                  <td colSpan={7} className="px-3 py-8 text-center text-[#9CA3AF]">
-                    Belum ada cloud generate di range ini. Generate di Studio / MotionControl dulu.
-                  </td>
-                </tr>
+                <p className="px-5 pb-6 text-sm text-[#4B5563]">
+                  {data ? "No paid jobs in this range. Pick a longer range to see older jobs." : error ? "Could not load usage." : "Loading…"}
+                </p>
               )}
-            </tbody>
-          </table>
-        </div>
-      </section>
+            </div>
 
-      <section className="mt-8">
-        <h2 className="text-[11px] font-semibold tracking-[0.18em] text-[#9CA3AF]">PROVIDER</h2>
-        <ul className="mt-3 grid gap-3 md:grid-cols-2 xl:grid-cols-3">
-          {(data?.byProvider || []).map((p) => (
-            <li key={p.providerId} className="rounded-2xl border border-[#E6E8EE] bg-white px-4 py-3">
-              <div className="flex items-start justify-between gap-2">
-                <p className="text-sm font-semibold">{p.name}</p>
-                <Pill tone={p.fail && !p.ok ? "off" : "ready"}>{p.ok} ok</Pill>
+            <div className={CARD}>
+              <h3 className={cn(H2, "px-5 pt-5 pb-3")}>Job log</h3>
+              {data?.log?.length ? (
+                <div className="max-h-[560px] overflow-auto">
+                  <table className="w-full min-w-[720px] text-left text-[13px] text-[#374151]">
+                    <thead className="sticky top-0 bg-white shadow-[0_1px_0_#E6E8EE]">
+                      <tr>
+                        <th className={TH}>Time</th>
+                        <th className={TH}>Model</th>
+                        <th className={TH}>Account</th>
+                        <th className={TH}>Status</th>
+                        <th className={cn(TH, NUM)}>Size</th>
+                        <th className={cn(TH, NUM)}>Cost</th>
+                      </tr>
+                    </thead>
+                    <tbody className="divide-y divide-[#E6E8EE]">
+                      {data.log.map((row, i) => (
+                        <tr key={`${row.at}-${i}`} className="align-top">
+                          <td className="px-5 py-3 whitespace-nowrap tabular-nums">{new Date(row.at).toLocaleString()}</td>
+                          <td className="px-5 py-3">
+                            <p className="font-semibold text-[#0B0F2B]">{row.model}</p>
+                            <p className="mt-0.5 text-[#4B5563]" title={row.apiHost}>{row.providerName}</p>
+                          </td>
+                          <td className="px-5 py-3">{row.accountLabel}</td>
+                          <td className="px-5 py-3">
+                            <p className={cn("font-semibold", row.ok ? "text-[#047857]" : "text-[#B91C1C]")}>
+                              {row.ok ? "Done" : "Failed"}
+                              {!row.ok && row.status != null ? ` (${row.status})` : ""}
+                            </p>
+                            {row.error ? <p className="mt-0.5 max-w-xs break-words text-[#4B5563]">{row.error}</p> : null}
+                          </td>
+                          <td className={cn("px-5 py-3 whitespace-nowrap", NUM)}>
+                            {row.durationSec ? `${row.durationSec}s` : unitLabel(row.unit, row.units)}
+                            <p className="mt-0.5 text-[#4B5563]">{(row.ms / 1000).toFixed(1)}s wait</p>
+                          </td>
+                          <td className={cn("px-5 py-3 font-semibold text-[#0B0F2B]", NUM)}>
+                            {row.ok ? money(row.estimatedUsd || 0) : "$0"}
+                            {row.ok && row.source === "estimate" ? <p className="mt-0.5 font-normal text-[#4B5563]">estimate</p> : null}
+                          </td>
+                        </tr>
+                      ))}
+                    </tbody>
+                  </table>
+                </div>
+              ) : (
+                <p className="px-5 pb-6 text-sm text-[#4B5563]">{data ? "No jobs in this range." : error ? "Could not load usage." : "Loading…"}</p>
+              )}
+            </div>
+          </div>
+
+          <div className="grid min-w-0 items-start gap-6 md:grid-cols-2 xl:grid-cols-1">
+            {data?.byProvider?.length ? (
+              <div className={CARD}>
+                <h3 className={cn(H2, "px-5 pt-5 pb-2")}>By provider</h3>
+                <ul className="divide-y divide-[#E6E8EE]">
+                  {data.byProvider.map((p) => (
+                    <SideRow key={p.providerId} name={p.name} value={money(p.spendUsd)} ok={p.ok} fail={p.fail} each={p.costPerOk} />
+                  ))}
+                </ul>
               </div>
-              <p className="mt-2 text-lg font-black">{money(p.spendUsd)}</p>
-              <p className="text-[12px] text-[#6B7280]">
-                {p.ok} result · {money(p.costPerOk)} / ok · {p.fail} fail
-              </p>
-            </li>
-          ))}
-        </ul>
-      </section>
-
-      <section className="mt-8">
-        <h2 className="text-[11px] font-semibold tracking-[0.18em] text-[#9CA3AF]">WALLETS</h2>
-        <ul className="mt-3 grid gap-3 md:grid-cols-2 xl:grid-cols-3">
-          {(data?.accounts || [])
-            .filter((a) => a.ready || a.weekOk || a.weekFail)
-            .map((a) => (
-              <li key={a.id} className="rounded-2xl border border-[#E6E8EE] bg-white px-4 py-3">
-                <p className="text-sm font-semibold">
-                  {a.name} · {a.label}
-                </p>
-                {typeof a.lastBalanceUsd === "number" ? (
-                  <p className="mt-1 text-[13px] font-semibold">Balance {money(a.lastBalanceUsd)}</p>
+            ) : null}
+            {accounts.length ? (
+              <div className={CARD}>
+                <h3 className={cn(H2, "px-5 pt-5 pb-2")}>By account</h3>
+                <ul className="divide-y divide-[#E6E8EE]">
+                  {activeAccounts.map((a) => (
+                    <SideRow
+                      key={a.id}
+                      name={a.name}
+                      sub={a.label}
+                      value={money(a.spendUsd)}
+                      ok={a.weekOk}
+                      fail={a.weekFail}
+                      each={a.costPerOk}
+                      balance={a.lastBalanceUsd}
+                    />
+                  ))}
+                </ul>
+                {idleAccounts.length ? (
+                  <details className={cn("group", activeAccounts.length > 0 && "border-t border-[#E6E8EE]")}>
+                    <summary className={cn(SUMMARY, "py-3 text-[13px] text-[#4B5563]")}>
+                      {idleAccounts.length} connected, not used in this range
+                      <ChevronDown aria-hidden size={16} className="shrink-0 transition-transform group-open:rotate-180" />
+                    </summary>
+                    <ul className="space-y-1.5 px-5 pb-4 text-[13px] text-[#374151]">
+                      {idleAccounts.map((a) => (
+                        <li key={a.id} className="break-words">
+                          {a.name} <span className="text-[#4B5563]">({a.label})</span>
+                        </li>
+                      ))}
+                    </ul>
+                  </details>
                 ) : null}
-                <p className="mt-1 text-[12px] text-[#6B7280]">
-                  {a.weekOk} ok / {a.weekFail} fail · spend {money(a.spendUsd)} · {money(a.costPerOk)} / result
-                </p>
-              </li>
-            ))}
-        </ul>
-      </section>
-
-      <section className="mt-8">
-        <h2 className="text-[11px] font-semibold tracking-[0.18em] text-[#9CA3AF]">RATE CARD · LIST</h2>
-        <p className="mt-1 text-[12px] text-[#6B7280]">Pakai ini buat $ / result. Bukan invoice. Wan Prime 720P = $0.14/s Singapore.</p>
-        <div className="mt-3 overflow-x-auto rounded-2xl border border-[#E6E8EE] bg-white">
-          <table className="w-full min-w-[640px] text-left text-[12px]">
-            <thead className="border-b border-[#E6E8EE] text-[10px] font-semibold tracking-[0.14em] text-[#9CA3AF]">
-              <tr>
-                <th className="px-3 py-2">Model</th>
-                <th className="px-3 py-2">Provider</th>
-                <th className="px-3 py-2">Unit</th>
-                <th className="px-3 py-2">List $</th>
-                <th className="px-3 py-2">Note</th>
-              </tr>
-            </thead>
-            <tbody>
-              {(data?.rates || []).map((r) => (
-                <tr key={r.model} className="border-b border-[#F3F4F8] last:border-0 align-top">
-                  <td className="px-3 py-2 font-semibold">{r.label}</td>
-                  <td className="px-3 py-2">{r.provider}</td>
-                  <td className="px-3 py-2 text-[#6B7280]">{r.unit}</td>
-                  <td className="px-3 py-2 font-semibold">{money(r.usd)}</td>
-                  <td className="px-3 py-2 text-[11px] text-[#9CA3AF]">{r.note}</td>
-                </tr>
-              ))}
-            </tbody>
-          </table>
+              </div>
+            ) : null}
+          </div>
         </div>
       </section>
 
-      <Surface className="mt-8 overflow-x-auto">
-        <p className="text-[11px] font-semibold tracking-[0.18em] text-[#9CA3AF]">LOG</p>
-        <table className="mt-3 w-full min-w-[52rem] text-left text-[12px]">
-          <thead className="border-b border-[#E6E8EE] text-[10px] font-semibold tracking-[0.12em] text-[#9CA3AF]">
-            <tr>
-              <th className="px-2 py-2">When</th>
-              <th className="px-2 py-2">Provider</th>
-              <th className="px-2 py-2">Account</th>
-              <th className="px-2 py-2">Model</th>
-              <th className="px-2 py-2">Result</th>
-              <th className="px-2 py-2">Size</th>
-              <th className="px-2 py-2">$</th>
-            </tr>
-          </thead>
-          <tbody>
-            {(data?.log || []).map((row, i) => (
-              <tr key={`${row.at}-${i}`} className="border-b border-[#F3F4F8] last:border-0 align-top">
-                <td className="whitespace-nowrap px-2 py-2 text-[#6B7280]">{new Date(row.at).toLocaleString()}</td>
-                <td className="px-2 py-2 font-semibold">
-                  {row.providerName}
-                  <p className="text-[10px] font-normal text-[#9CA3AF]">{row.apiHost}</p>
-                </td>
-                <td className="px-2 py-2">{row.accountLabel}</td>
-                <td className="px-2 py-2">{row.model}</td>
-                <td className="px-2 py-2">
-                  <span className={row.ok ? "font-semibold text-[#15803D]" : "font-semibold text-[#B91C1C]"}>
-                    {row.ok ? "OK" : "Fail"}
-                    {row.status != null ? ` ${row.status}` : ""}
-                  </span>
-                  {row.error ? <p className="mt-0.5 max-w-xs text-[11px] text-[#9CA3AF]">{row.error}</p> : null}
-                </td>
-                <td className="px-2 py-2 text-[#6B7280]">
-                  {row.durationSec ? `${row.durationSec}s` : unitLabel(row.unit, row.units)}
-                  <p className="text-[10px]">{row.ms}ms</p>
-                </td>
-                <td className="px-2 py-2 font-semibold">
-                  {row.ok ? money(row.estimatedUsd || 0) : "$0"}
-                  {row.source === "estimate" ? <p className="text-[10px] font-normal text-[#9CA3AF]">est.</p> : null}
-                </td>
-              </tr>
-            ))}
-          </tbody>
-        </table>
-      </Surface>
-    </Page>
+      <section aria-label="Prices" className="mt-8">
+        <h2 className="text-lg font-semibold tracking-tight text-[#0B0F2B]">Prices</h2>
+        <div className={cn(CARD, "mt-4 divide-y divide-[#E6E8EE]")}>
+          <details className="group">
+            <summary className={SUMMARY}>
+              <span>
+                <span className="block text-[15px] font-semibold text-[#0B0F2B]">Price list</span>
+                <span className="mt-0.5 block text-[13px] text-[#4B5563]">{data?.rates?.length ?? 0} models. Used to estimate the costs above.</span>
+              </span>
+              <ChevronDown aria-hidden size={18} className="shrink-0 text-[#4B5563] transition-transform group-open:rotate-180" />
+            </summary>
+            <div className="overflow-x-auto border-t border-[#E6E8EE]">
+              <table className="w-full min-w-[720px] text-left text-[13px] text-[#374151]">
+                <thead className="border-b border-[#E6E8EE]">
+                  <tr>
+                    <th className={TH}>Model</th>
+                    <th className={TH}>Provider</th>
+                    <th className={TH}>Price</th>
+                    <th className={TH}>Note</th>
+                  </tr>
+                </thead>
+                <tbody className="divide-y divide-[#E6E8EE]">
+                  {(data?.rates || []).map((r) => (
+                    <tr key={r.model} className="align-top">
+                      <td className="px-5 py-3 font-semibold text-[#0B0F2B]">{r.label}</td>
+                      <td className="px-5 py-3">{r.provider}</td>
+                      <td className="px-5 py-3 whitespace-nowrap tabular-nums">{rateText(r.usd, r.unit)}</td>
+                      <td className="max-w-[60ch] px-5 py-3 leading-relaxed text-[#4B5563]">{r.note}</td>
+                    </tr>
+                  ))}
+                </tbody>
+              </table>
+            </div>
+          </details>
+          <details className="group">
+            <summary className={SUMMARY}>
+              <span>
+                <span className="block text-[15px] font-semibold text-[#0B0F2B]">Grok Imagine examples</span>
+                <span className="mt-0.5 block text-[13px] text-[#4B5563]">What one job costs, and how many fit in $10.</span>
+              </span>
+              <ChevronDown aria-hidden size={18} className="shrink-0 text-[#4B5563] transition-transform group-open:rotate-180" />
+            </summary>
+            <div className="overflow-x-auto border-t border-[#E6E8EE]">
+              <table className="w-full min-w-[480px] text-left text-[13px] text-[#374151]">
+                <thead className="border-b border-[#E6E8EE]">
+                  <tr>
+                    <th className={TH}>Job</th>
+                    <th className={cn(TH, NUM)}>Cost</th>
+                    <th className={cn(TH, NUM)}>For $10</th>
+                  </tr>
+                </thead>
+                <tbody className="divide-y divide-[#E6E8EE]">
+                  {imagineRows.map((r) => (
+                    <tr key={r.job}>
+                      <td className="px-5 py-3 text-[#0B0F2B]">{r.job}</td>
+                      <td className={cn("px-5 py-3", NUM)}>{money(r.usd)}</td>
+                      <td className={cn("px-5 py-3", NUM)}>
+                        about {Math.floor(10 / r.usd)} {r.unit}
+                      </td>
+                    </tr>
+                  ))}
+                </tbody>
+              </table>
+            </div>
+            <p className="border-t border-[#E6E8EE] px-5 py-4 text-[13px] leading-relaxed text-[#4B5563]">
+              Images use {GROK_IMAGINE_QUOTE.imageModel}: 1K low $0.04, 1K medium $0.06, 2K low $0.06, 2K medium $0.08, plus $0.01 per
+              input image. Video uses {GROK_IMAGINE_QUOTE.videoModel} at 720p 9:16: 480p $0.08/s, 720p $0.14/s, 1080p $0.25/s.
+            </p>
+          </details>
+        </div>
+      </section>
+    </div>
   );
 }
 
-function Stat({ label, value, hint, tone }: { label: string; value: string; hint?: string; tone?: "ready" }) {
+function Stat({ label, value, hint }: { label: string; value: string; hint: string }) {
   return (
-    <div className="rounded-2xl border border-[#E6E8EE] bg-white px-4 py-3">
-      <p className="text-[11px] font-semibold tracking-[0.16em] text-[#9CA3AF]">{label}</p>
-      <p className={`mt-1 text-2xl font-black ${tone === "ready" ? "text-[#15803D]" : "text-[#111827]"}`}>{value}</p>
-      {hint ? <p className="mt-0.5 text-[11px] text-[#9CA3AF]">{hint}</p> : null}
+    <div className="bg-white px-5 py-4">
+      <dt className="text-[13px] font-medium text-[#4B5563]">{label}</dt>
+      <dd className="mt-1.5 text-2xl font-bold tracking-tight text-[#0B0F2B] tabular-nums">{value}</dd>
+      <dd className="mt-1 text-[13px] text-[#4B5563]">{hint}</dd>
     </div>
+  );
+}
+
+function SideRow({
+  name,
+  sub,
+  value,
+  ok,
+  fail,
+  each,
+  balance,
+}: {
+  name: string;
+  sub?: string;
+  value: string;
+  ok: number;
+  fail: number;
+  each: number;
+  balance?: number;
+}) {
+  const used = ok + fail > 0;
+  return (
+    <li className="flex items-start justify-between gap-4 px-5 py-3 text-[13px]">
+      <div className="min-w-0">
+        <p className="font-semibold text-[#0B0F2B]">{name}</p>
+        {sub ? <p className="mt-0.5 break-words text-[#4B5563]">{sub}</p> : null}
+        {typeof balance === "number" ? <p className="mt-0.5 text-[#4B5563]">Balance {money(balance)}</p> : null}
+      </div>
+      <div className="shrink-0 text-right tabular-nums">
+        <p className={used ? "font-semibold text-[#0B0F2B]" : "text-[#4B5563]"}>{used ? value : "Not used"}</p>
+        {used ? (
+          <p className="mt-0.5 text-[#4B5563]">
+            {ok} done{fail ? `, ${fail} failed` : ""}
+          </p>
+        ) : null}
+        {ok ? <p className="mt-0.5 text-[#4B5563]">{money(each)} each</p> : null}
+      </div>
+    </li>
   );
 }
