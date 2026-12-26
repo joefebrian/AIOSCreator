@@ -1,5 +1,7 @@
 @import "tailwindcss";
 
+@custom-variant hover (&:hover);
+
 :root {
   --navy: #070b1a;
   --ink: #0b0f2b;
