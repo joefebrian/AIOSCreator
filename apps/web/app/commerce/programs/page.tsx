@@ -27,11 +27,35 @@ const SHOPEE_FIELDS: { id: keyof ShopeeMarkets; label: string }[] = [
 
 type Involve = { hasKey: boolean; hasSecret: boolean; offerMy: number; offerTh: number };
 
-const STEPS = [
-  ["1", "Amazon tag", "Used on amazon.com import"],
-  ["2", "SKU link", "Paste the click URL under Price"],
-  ["3", "Make the video", "Try-on or UGC Factory"],
-];
+const CARD = "overflow-hidden rounded-xl border border-[#E6E8EE] bg-white";
+const LABEL = "block text-[13px]! font-medium! text-[#374151]";
+const INPUT =
+  "h-10 rounded-lg border border-[#D8DCE6] bg-white px-3 text-sm! font-normal! text-[#0B0F2B] tabular-nums outline-none transition-colors placeholder:text-[#6B7280] focus:border-[#652DFF] focus:ring-2 focus:ring-[#652DFF]/25";
+const SAVE =
+  "h-10 shrink-0 rounded-lg border border-[#D8DCE6] bg-white px-4 text-[13px]! font-semibold! text-[#0B0F2B] transition-colors [&:hover:enabled]:border-[#652DFF] [&:hover:enabled]:text-[#652DFF] disabled:cursor-not-allowed disabled:opacity-45";
+const HINTS: Record<string, string> = {
+  amazon: "Your tag is added to amazon.com imports. Links you already pasted stay as they are. Japan and Singapore are not tagged.",
+  shopee: "One affiliate ID per country. Short links you already pasted stay as they are.",
+  aliexpress: "Paste the affiliate link on each product. This ID is only stored for scripts.",
+  "tiktok-shop": "Not connected yet. For now, keep the shop link on each product.",
+};
+
+function statusLabel(p: Program) {
+  if (p.id === "shopee") {
+    const count = SHOPEE_FIELDS.filter((field) => p.markets?.[field.id]).length;
+    return count ? `${count} of ${SHOPEE_FIELDS.length} countries` : "Not set";
+  }
+  return p.live ? "Saved" : "Not set";
+}
+
+function Status({ on, label }: { on: boolean; label: string }) {
+  return (
+    <span className={cn("inline-flex items-center gap-1.5 text-[13px]", on ? "text-[#047857]" : "text-[#4B5563]")}>
+      <span aria-hidden className={cn("h-1.5 w-1.5 rounded-full", on ? "bg-[#10B981]" : "bg-[#9CA3AF]")} />
+      {label}
+    </span>
+  );
+}
 
 function draftsFrom(rows: Program[]) {
   const draft: Record<string, string> = {};
@@ -42,22 +66,6 @@ function draftsFrom(rows: Program[]) {
     }
   }
   return draft;
-}
-
-function statusLabel(p: Program) {
-  if (p.id === "tiktok-shop") return "Later";
-  if (p.id === "amazon") return p.live ? "On import" : "Empty";
-  if (p.id === "shopee") {
-    const count = SHOPEE_FIELDS.filter((field) => p.markets?.[field.id]).length;
-    return count ? `${count} ${count === 1 ? "country" : "countries"}` : "Empty";
-  }
-  return "On the SKU";
-}
-
-function chipClass(label: string) {
-  return label === "On import" || label === "Key saved" || label.endsWith("country") || label.endsWith("countries")
-    ? "bg-[#ECFDF5] text-[#047857]"
-    : "bg-[#F3F4F8] text-[#6B7280]";
 }
 
 export default function ProgramsPage() {
@@ -168,161 +176,168 @@ export default function ProgramsPage() {
     }
   }
 
-  const amazon = programs.filter((p) => p.id === "amazon");
-  const onSku = programs.filter((p) => p.id === "shopee" || p.id === "aliexpress" || !["amazon", "shopee", "aliexpress", "tiktok-shop"].includes(p.id));
-  const later = programs.filter((p) => p.id === "tiktok-shop");
+  const ORDER = ["amazon", "shopee", "aliexpress", "tiktok-shop"];
+  const sorted = [...programs].sort((a, b) => (ORDER.indexOf(a.id) + 1 || 99) - (ORDER.indexOf(b.id) + 1 || 99));
   const saved = programs.filter((p) => p.live).length;
-  const involveLabel = involve.hasKey && involve.hasSecret ? "Key saved" : "Not set";
+  const involveSaved = involve.hasKey && involve.hasSecret;
 
   function row(p: Program) {
-    const label = statusLabel(p);
+    const shopee = p.id === "shopee";
     return (
       <form
         key={p.id}
-        className="px-3 py-3"
+        className="grid gap-x-10 gap-y-4 p-5 md:grid-cols-[minmax(0,5fr)_minmax(0,7fr)] md:p-6"
         onSubmit={(e) => {
           e.preventDefault();
           void save(p.id);
         }}
       >
-        <div className="flex items-start justify-between gap-3">
-          <div className="min-w-0">
-            <p className="text-[13px] font-semibold text-[#111827]">{p.name}</p>
-            <p className="mt-0.5 text-[12px] leading-snug text-[#6B7280]">{p.hint}</p>
+        <div className="min-w-0">
+          <div className="flex flex-wrap items-center gap-x-3 gap-y-1">
+            <h3 className="text-[15px] font-semibold text-[#0B0F2B]">{p.name}</h3>
+            <Status on={p.live} label={statusLabel(p)} />
           </div>
-          <span className={cn("shrink-0 rounded-full px-2 py-1 text-[10px]! leading-none! font-semibold!", chipClass(label))}>{label}</span>
+          <p className="mt-1.5 max-w-[52ch] text-[13px] leading-relaxed text-[#4B5563]">{HINTS[p.id] ?? p.hint}</p>
         </div>
-        {p.id === "shopee" ? (
-          <>
-            <div className="mt-3 grid gap-2 sm:grid-cols-2">
+        {shopee ? (
+          <div>
+            <div className="grid gap-x-3 gap-y-4 sm:grid-cols-2">
               {SHOPEE_FIELDS.map((field) => {
                 const fieldName = field.id === "id" ? "shopee-indonesia" : `shopee-${field.id}`;
                 return (
-                <label key={field.id} htmlFor={fieldName} className="block text-[11px]! leading-none! font-semibold! text-[#6B7280]">
-                  {field.label}
-                  <input
-                    id={fieldName}
-                    name={fieldName}
-                    value={draft[`shopee.${field.id}`] ?? ""}
-                    placeholder="Affiliate ID"
-                    inputMode="numeric"
-                    autoComplete="off"
-                    aria-label={`${field.label} Affiliate ID`}
-                    onChange={(e) => setDraft((cur) => ({ ...cur, [`shopee.${field.id}`]: e.target.value }))}
-                    className="mt-1.5 h-8 w-full rounded-lg border border-[#E6E8EE] bg-white px-3 text-[13px]! leading-none! text-[#111827] outline-none placeholder:text-[#C4C8D0] focus:border-[#111827]"
-                  />
-                </label>
+                  <label key={field.id} htmlFor={fieldName} className={LABEL}>
+                    {field.label}
+                    <input
+                      id={fieldName}
+                      name={fieldName}
+                      value={draft[`shopee.${field.id}`] ?? ""}
+                      placeholder="Affiliate ID"
+                      inputMode="numeric"
+                      autoComplete="off"
+                      aria-label={`${field.label} Affiliate ID`}
+                      onChange={(e) => setDraft((cur) => ({ ...cur, [`shopee.${field.id}`]: e.target.value }))}
+                      className={cn(INPUT, "mt-1.5 w-full")}
+                    />
+                  </label>
                 );
               })}
+              <div className="flex items-end sm:justify-end">
+                <button type="submit" disabled={busy === p.id} className={SAVE}>
+                  {busy === p.id ? "Saving" : "Save"}
+                </button>
+              </div>
             </div>
-            <button
-              type="submit"
-              disabled={busy === p.id}
-              className="mt-3 h-8 rounded-lg bg-[#111827] px-3 text-[12px]! leading-none! font-semibold! text-white disabled:opacity-40"
-            >
-              {busy === p.id ? "Saving…" : "Save"}
-            </button>
-          </>
+          </div>
         ) : (
-          <label htmlFor={`program-${p.id}`} className="mt-3 block text-[11px]! leading-none! font-semibold! text-[#6B7280]">
-            {p.field}
-            <span className="mt-1.5 flex gap-2">
+          <div>
+            <label htmlFor={`program-${p.id}`} className={LABEL}>
+              {p.field}
+            </label>
+            <div className="mt-1.5 flex gap-3">
               <input
                 id={`program-${p.id}`}
                 name={`program-${p.id}`}
                 value={draft[p.id] ?? ""}
                 placeholder={p.placeholder}
                 autoComplete="off"
-                aria-label={p.field}
                 onChange={(e) => setDraft((cur) => ({ ...cur, [p.id]: e.target.value }))}
-                className="h-8 min-w-0 flex-1 rounded-lg border border-[#E6E8EE] bg-white px-3 text-[13px]! leading-none! text-[#111827] outline-none placeholder:text-[#C4C8D0] focus:border-[#111827]"
+                className={cn(INPUT, "min-w-0 flex-1")}
               />
-              <button
-                type="submit"
-                disabled={busy === p.id}
-                className="h-8 shrink-0 rounded-lg bg-[#111827] px-3 text-[12px]! leading-none! font-semibold! text-white disabled:opacity-40"
-              >
-                {busy === p.id ? "Saving…" : "Save"}
+              <button type="submit" disabled={busy === p.id} className={SAVE}>
+                {busy === p.id ? "Saving" : "Save"}
               </button>
-            </span>
-          </label>
+            </div>
+          </div>
         )}
       </form>
     );
   }
 
-  function group(title: string, rows: Program[]) {
-    if (!rows.length) return null;
-    return (
-      <section>
-        <h2 className="mb-1.5 px-1 text-[11px]! leading-none! font-semibold! text-[#9CA3AF]">{title}</h2>
-        <div className="divide-y divide-[#F3F4F8] overflow-hidden rounded-xl border border-[#E6E8EE] bg-white shadow-[0_1px_0_rgba(15,23,42,0.04)]">{rows.map(row)}</div>
-      </section>
-    );
-  }
-
-  const shopeeCard = onSku.filter((p) => p.id === "shopee");
-  const skuRest = onSku.filter((p) => p.id !== "shopee");
-
   return (
-    <div className="px-3 py-3 md:px-4">
-      <div className="sticky top-0 z-10 -mx-3 mb-3 border-b border-[#E6E8EE] bg-[#F3F4F8]/95 px-3 py-2 backdrop-blur md:-mx-4 md:px-4">
-        <div className="flex flex-wrap items-center gap-2">
-          <h1 className="text-base font-bold tracking-tight">Affiliate programs</h1>
-          <span className="text-[12px] text-[#6B7280]">{loaded ? `${saved} saved` : "Loading…"}</span>
+    <div className="mx-auto max-w-[1440px] px-4 py-8 md:px-8">
+      <header className="flex flex-wrap items-end justify-between gap-x-8 gap-y-3">
+        <div className="min-w-0">
+          <h1 className="text-2xl font-bold tracking-tight text-[#0B0F2B]">Affiliate Programs</h1>
+          <p className="mt-1.5 max-w-[68ch] text-sm leading-relaxed text-[#4B5563]">
+            Save your affiliate IDs once. Then import a listing on{" "}
+            <Link href="/commerce/products" className="font-semibold underline decoration-[#652DFF]/40 underline-offset-4">
+              <span className="text-[#652DFF]">Products</span>
+            </Link>
+            , check the click link under Price, and make the video.
+          </p>
         </div>
+        <p className="text-sm text-[#4B5563]">{loaded ? `${saved} of ${programs.length} set up` : "Loading"}</p>
+      </header>
+
+      <div aria-live="polite">
+        {error ? <p className="mt-5 rounded-lg bg-[#FEF2F2] px-4 py-3 text-sm text-[#B91C1C]">{error}</p> : null}
+        {notice ? <p className="mt-5 rounded-lg bg-[#ECFDF5] px-4 py-3 text-sm text-[#047857]">{notice}</p> : null}
       </div>
 
-      {error ? <p className="mb-3 text-[13px] text-red-600">{error}</p> : null}
-      {notice ? <p className="mb-3 text-[13px] text-[#166534]">{notice}</p> : null}
+      <div className="mt-6 grid items-start gap-6 xl:grid-cols-[minmax(0,1fr)_380px]">
+        <section aria-label="Your programs" className={cn(CARD, "min-h-[480px] divide-y divide-[#E6E8EE]")}>
+          {sorted.map(row)}
+        </section>
+        <div className="grid items-start gap-6 md:grid-cols-2 xl:grid-cols-1">
+          <form className={cn(CARD, "p-5")} onSubmit={(event) => void lookup(event)}>
+            <h2 className="text-[15px] font-semibold text-[#0B0F2B]">Find other programs</h2>
+            <p className="mt-1.5 text-[13px] leading-relaxed text-[#4B5563]">
+              Search the public directory. This does not change your saved IDs.
+            </p>
+            <div className="mt-4 flex gap-3">
+              <label htmlFor="program-lookup" className="sr-only">
+                Program name
+              </label>
+              <input
+                id="program-lookup"
+                name="program-lookup"
+                value={lookupQ}
+                onChange={(event) => setLookupQ(event.target.value)}
+                placeholder="Program name"
+                className={cn(INPUT, "min-w-0 flex-1")}
+              />
+              <button type="submit" disabled={busy === "lookup" || lookupQ.trim().length < 2} className={SAVE}>
+                {busy === "lookup" ? "Searching" : "Look up"}
+              </button>
+            </div>
+            {lookupNote ? <p className="mt-3 text-[13px] text-[#4B5563]">{lookupNote}</p> : null}
+            {lookupRows.length ? (
+              <ul className="mt-3 divide-y divide-[#E6E8EE]">
+                {lookupRows.map((item) => (
+                  <li key={item.name} className="py-2.5 text-[13px]">
+                    <p className="font-semibold text-[#0B0F2B]">{item.name}</p>
+                    {item.reward || item.cookieDays ? (
+                      <p className="mt-0.5 text-[#4B5563]">
+                        {[item.reward, item.cookieDays ? `${item.cookieDays} day cookie` : ""].filter(Boolean).join(", ")}
+                      </p>
+                    ) : null}
+                  </li>
+                ))}
+              </ul>
+            ) : null}
+          </form>
 
-      <div className="grid items-start gap-4 lg:grid-cols-2">
-        <ol className="grid gap-2 sm:grid-cols-3 lg:col-span-2">
-          {STEPS.map(([n, title, body]) => (
-            <li key={n} className="flex items-start gap-2 rounded-xl border border-[#E6E8EE] bg-white px-3 py-2 shadow-[0_1px_0_rgba(15,23,42,0.04)]">
-              <span className="grid h-5 w-5 shrink-0 place-items-center rounded-full bg-[#111827] text-[10px]! leading-none! font-semibold! text-white">{n}</span>
-              <span>
-                <span className="block text-[12px] font-semibold text-[#111827]">{title}</span>
-                <span className="block text-[11px] leading-snug text-[#6B7280]">{body}</span>
-              </span>
-            </li>
-          ))}
-        </ol>
-
-        <div className="contents lg:flex lg:flex-col lg:gap-4">
-          {group("On import", amazon)}
-          {group("On the SKU", skuRest)}
-        </div>
-        <div className="contents lg:flex lg:flex-col lg:gap-4">
-          {group("On the SKU", shopeeCard)}
-          {group("Later", later)}
-        </div>
-
-        <section className="lg:col-span-2">
-          <h2 className="mb-1.5 px-1 text-[11px]! leading-none! font-semibold! text-[#9CA3AF]">Not applied</h2>
           <form
-            className="rounded-xl border border-[#E6E8EE] bg-white px-3 py-3 shadow-[0_1px_0_rgba(15,23,42,0.04)]"
+            className={cn(CARD, "p-5")}
             onSubmit={(e) => {
               e.preventDefault();
               void saveInvolveForm();
             }}
           >
-            <div className="flex items-start justify-between gap-3">
-              <div className="min-w-0">
-                <p className="text-[13px] font-semibold text-[#111827]">Involve Asia</p>
-                <p className="mt-0.5 text-[12px] leading-snug text-[#6B7280]">
-                  Import does not wrap Shopee links. A saved key stays here and is not used.
-                </p>
-              </div>
-              <span className={cn("shrink-0 rounded-full px-2 py-1 text-[10px]! leading-none! font-semibold!", chipClass(involveLabel))}>{involveLabel}</span>
+            <div className="flex flex-wrap items-center gap-x-3 gap-y-1">
+              <h2 className="text-[15px] font-semibold text-[#0B0F2B]">Involve Asia</h2>
+              <Status on={false} label={involveSaved ? "Saved, not used yet" : "Not set"} />
             </div>
-            <div className="mt-3 grid gap-2 sm:grid-cols-2 xl:grid-cols-4">
-              <label htmlFor="involve-key" className="block text-[11px]! leading-none! font-semibold! text-[#6B7280]">
+            <p className="mt-1.5 text-[13px] leading-relaxed text-[#4B5563]">
+              You can store the key here, but imports do not use it for Shopee links.
+            </p>
+            <div className="mt-4 grid gap-4">
+              <label htmlFor="involve-key" className={LABEL}>
                 API key
                 <input
                   id="involve-key"
                   name="involve-key"
-                  className="mt-1.5 h-8 w-full rounded-lg border border-[#E6E8EE] bg-white px-3 text-[13px]! leading-none! outline-none focus:border-[#111827]"
+                  className={cn(INPUT, "mt-1.5 w-full")}
                   type="password"
                   autoComplete="off"
                   value={involveDraft.key}
@@ -330,12 +345,12 @@ export default function ProgramsPage() {
                   onChange={(e) => setInvolveDraft((cur) => ({ ...cur, key: e.target.value }))}
                 />
               </label>
-              <label htmlFor="involve-secret" className="block text-[11px]! leading-none! font-semibold! text-[#6B7280]">
+              <label htmlFor="involve-secret" className={LABEL}>
                 API secret
                 <input
                   id="involve-secret"
                   name="involve-secret"
-                  className="mt-1.5 h-8 w-full rounded-lg border border-[#E6E8EE] bg-white px-3 text-[13px]! leading-none! outline-none focus:border-[#111827]"
+                  className={cn(INPUT, "mt-1.5 w-full")}
                   type="password"
                   autoComplete="off"
                   value={involveDraft.secret}
@@ -343,93 +358,42 @@ export default function ProgramsPage() {
                   onChange={(e) => setInvolveDraft((cur) => ({ ...cur, secret: e.target.value }))}
                 />
               </label>
-              <label htmlFor="involve-offer-my" className="block text-[11px]! leading-none! font-semibold! text-[#6B7280]">
-                Shopee Malaysia offer id
-                <input
-                  id="involve-offer-my"
-                  name="involve-offer-my"
-                  className="mt-1.5 h-8 w-full rounded-lg border border-[#E6E8EE] bg-white px-3 text-[13px]! leading-none! outline-none focus:border-[#111827]"
-                  inputMode="numeric"
-                  autoComplete="off"
-                  value={involveDraft.offerMy}
-                  placeholder="Approved offer id"
-                  onChange={(e) => setInvolveDraft((cur) => ({ ...cur, offerMy: e.target.value }))}
-                />
-              </label>
-              <label htmlFor="involve-offer-th" className="block text-[11px]! leading-none! font-semibold! text-[#6B7280]">
-                Shopee Thailand offer id
-                <input
-                  id="involve-offer-th"
-                  name="involve-offer-th"
-                  className="mt-1.5 h-8 w-full rounded-lg border border-[#E6E8EE] bg-white px-3 text-[13px]! leading-none! outline-none focus:border-[#111827]"
-                  inputMode="numeric"
-                  autoComplete="off"
-                  value={involveDraft.offerTh}
-                  placeholder="Approved offer id"
-                  onChange={(e) => setInvolveDraft((cur) => ({ ...cur, offerTh: e.target.value }))}
-                />
-              </label>
+              <div className="grid grid-cols-2 gap-3">
+                <label htmlFor="involve-offer-my" className={LABEL}>
+                  Malaysia offer ID
+                  <input
+                    id="involve-offer-my"
+                    name="involve-offer-my"
+                    className={cn(INPUT, "mt-1.5 w-full")}
+                    inputMode="numeric"
+                    autoComplete="off"
+                    value={involveDraft.offerMy}
+                    placeholder="Offer ID"
+                    onChange={(e) => setInvolveDraft((cur) => ({ ...cur, offerMy: e.target.value }))}
+                  />
+                </label>
+                <label htmlFor="involve-offer-th" className={LABEL}>
+                  Thailand offer ID
+                  <input
+                    id="involve-offer-th"
+                    name="involve-offer-th"
+                    className={cn(INPUT, "mt-1.5 w-full")}
+                    inputMode="numeric"
+                    autoComplete="off"
+                    value={involveDraft.offerTh}
+                    placeholder="Offer ID"
+                    onChange={(e) => setInvolveDraft((cur) => ({ ...cur, offerTh: e.target.value }))}
+                  />
+                </label>
+              </div>
             </div>
-            <button
-              type="submit"
-              disabled={busy === "involve"}
-              className="mt-3 h-8 rounded-lg bg-[#111827] px-3 text-[12px]! leading-none! font-semibold! text-white disabled:opacity-40"
-            >
-              {busy === "involve" ? "Saving…" : "Save"}
-            </button>
-          </form>
-        </section>
-
-        <section className="lg:col-span-2">
-          <h2 className="mb-1.5 px-1 text-[11px]! leading-none! font-semibold! text-[#9CA3AF]">Directory</h2>
-          <form
-            className="rounded-xl border border-[#E6E8EE] bg-white px-3 py-3 shadow-[0_1px_0_rgba(15,23,42,0.04)]"
-            onSubmit={(event) => void lookup(event)}
-          >
-            <p className="text-[13px] font-semibold text-[#111827]">Outside programs</p>
-            <p className="mt-0.5 text-[12px] leading-snug text-[#6B7280]">
-              Search the public directory. A result does not change Amazon, Shopee, AliExpress, or TikTok Shop.
-            </p>
-            <div className="mt-3 flex gap-2">
-              <label htmlFor="program-lookup" className="sr-only">Program name</label>
-              <input
-                id="program-lookup"
-                name="program-lookup"
-                value={lookupQ}
-                onChange={(event) => setLookupQ(event.target.value)}
-                placeholder="Program name"
-                className="h-8 min-w-0 flex-1 rounded-lg border border-[#E6E8EE] bg-white px-3 text-[13px]! leading-none! outline-none focus:border-[#111827]"
-              />
-              <button
-                type="submit"
-                disabled={busy === "lookup" || lookupQ.trim().length < 2}
-                className="h-8 shrink-0 rounded-lg bg-[#111827] px-3 text-[12px]! leading-none! font-semibold! text-white disabled:opacity-40"
-              >
-                {busy === "lookup" ? "Searching…" : "Look up"}
+            <div className="mt-4 flex justify-end">
+              <button type="submit" disabled={busy === "involve"} className={SAVE}>
+                {busy === "involve" ? "Saving" : "Save"}
               </button>
             </div>
-            {lookupNote ? <p className="mt-2 text-[12px] text-[#6B7280]">{lookupNote}</p> : null}
-            {lookupRows.length ? (
-              <ul className="mt-2 divide-y divide-[#F3F4F8]">
-                {lookupRows.map((row) => (
-                  <li key={row.name} className="py-2 text-[12px] text-[#111827]">
-                    <span className="font-semibold">{row.name}</span>
-                    {row.reward ? <span className="text-[#6B7280]"> · {row.reward}</span> : null}
-                    {row.cookieDays ? <span className="text-[#6B7280]"> · {row.cookieDays} day cookie</span> : null}
-                  </li>
-                ))}
-              </ul>
-            ) : null}
           </form>
-        </section>
-
-        <p className="px-1 text-[12px] leading-snug text-[#6B7280] lg:col-span-2">
-          Import the listing on{" "}
-          <Link href="/commerce/products" className="font-semibold text-[#111827] underline decoration-[#E6E8EE] underline-offset-2">
-            Products
-          </Link>
-          . The click link sits under Price.
-        </p>
+        </div>
       </div>
     </div>
   );
