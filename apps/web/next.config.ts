@@ -1,6 +1,7 @@
 import type { NextConfig } from "next";
 
 const nextConfig: NextConfig = {
+  devIndicators: false,
   serverExternalPackages: ["@resvg/resvg-js", "sharp"],
   allowedDevOrigins: [
     "192.168.18.36",
