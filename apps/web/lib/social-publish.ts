@@ -2,15 +2,42 @@ import fs from "node:fs";
 import path from "node:path";
 import { withDisclosure } from "./affiliate-skill";
 import { ensureDataDirs, mediaUrlToPath } from "./paths";
-import { listPublications, type Publication, updatePublication } from "./publications";
+import { withDistributionLock } from "./distribution-store";
+import { getPublication, listPublications, type Publication, updatePublication } from "./publications";
 import { canStripAiMarks, stripAiMarksForDownload } from "./strip-ai-marks";
 import {
   getSocialAccount,
   socialApps,
-  upsertSocialAccount,
+  updateBoundAccount,
+  targetKey,
   type SocialAccount,
 } from "./social-accounts";
 import { PINTEREST_API } from "./social-oauth";
+
+class DestinationChanged extends Error {
+  constructor() { super("Login changed or unavailable. Review the destination and approval."); }
+}
+
+function requireLogin(account: SocialAccount) {
+  const key = targetKey(account);
+  if (!key || targetKey(getSocialAccount(account.id)) !== key) throw new DestinationChanged();
+}
+
+// Recheck after async token, media and board operations. Never substitute
+// credentials from the latest login into a post approved for another one.
+function requireDestination(post: Publication, account: SocialAccount) {
+  requireLogin(account);
+  const current = getPublication(post.id);
+  if (!post.targetKey || post.targetKey !== targetKey(account) ||
+      current?.targetKey !== post.targetKey || current.approval !== "approved" ||
+      current.status !== "publishing") throw new DestinationChanged();
+}
+
+function holdForReview(post: Publication) {
+  return updatePublication(post.id, {
+    approval: "pending", status: "draft", error: new DestinationChanged().message,
+  })!;
+}
 
 const YT_INSERT_CAP = 12;
 
@@ -57,13 +84,14 @@ export async function refreshYoutube(row: SocialAccount): Promise<SocialAccount>
   const res = await fetch("https://oauth2.googleapis.com/token", { method: "POST", body });
   const json = (await res.json()) as { access_token?: string; expires_in?: number; error?: string };
   if (!res.ok || !json.access_token) throw new Error(json.error || `YouTube refresh HTTP ${res.status}`);
-  return upsertSocialAccount({
-    ...row,
+  const refreshed = updateBoundAccount(row, {
     accessToken: json.access_token,
     tokenExpiry: new Date(Date.now() + (json.expires_in || 3600) * 1000).toISOString(),
     connectionState: "connected",
     lastError: undefined,
   });
+  if (!refreshed) throw new DestinationChanged();
+  return refreshed;
 }
 
 async function refreshTiktok(row: SocialAccount): Promise<SocialAccount> {
@@ -81,14 +109,15 @@ async function refreshTiktok(row: SocialAccount): Promise<SocialAccount> {
   const res = await fetch("https://open.tiktokapis.com/v2/oauth/token/", { method: "POST", body });
   const json = (await res.json()) as { access_token?: string; expires_in?: number; refresh_token?: string; error?: string };
   if (!res.ok || !json.access_token) throw new Error(json.error || `TikTok refresh HTTP ${res.status}`);
-  return upsertSocialAccount({
-    ...row,
+  const refreshed = updateBoundAccount(row, {
     accessToken: json.access_token,
     refreshToken: json.refresh_token || row.refreshToken,
     tokenExpiry: new Date(Date.now() + (json.expires_in || 86400) * 1000).toISOString(),
     connectionState: "connected",
     lastError: undefined,
   });
+  if (!refreshed) throw new DestinationChanged();
+  return refreshed;
 }
 
 /** Library masters stay. The copy that leaves this PC has C2PA/EXIF and the corner mark removed. */
@@ -167,6 +196,7 @@ async function publishYoutube(account: SocialAccount, post: Publication): Promis
     selfDeclaredMadeForKids: post.madeForKids,
     containsSyntheticMedia: post.containsSyntheticMedia,
   };
+  requireDestination(post, live);
   const init = await fetch("https://www.googleapis.com/upload/youtube/v3/videos?uploadType=resumable&part=snippet,status", {
     method: "POST",
     headers: {
@@ -183,6 +213,7 @@ async function publishYoutube(account: SocialAccount, post: Publication): Promis
   }
   const loc = init.headers.get("location");
   if (!loc) throw new Error("YouTube did not return an upload URL");
+  requireDestination(post, live);
   const put = await fetch(loc, {
     method: "PUT",
     headers: {
@@ -203,6 +234,7 @@ async function publishTiktokInbox(account: SocialAccount, post: Publication): Pr
   if (post.mediaType !== "video") throw new Error("TikTok inbox MVP is video. Use Export pack for stills.");
   const file = await fileForUpload(post.mediaUrl);
   const size = fs.statSync(file).size;
+  requireDestination(post, live);
   const init = await fetch("https://open.tiktokapis.com/v2/post/publish/inbox/video/init/", {
     method: "POST",
     headers: {
@@ -225,6 +257,7 @@ async function publishTiktokInbox(account: SocialAccount, post: Publication): Pr
   if (!init.ok || !json.data?.upload_url) {
     throw new Error(json.error?.message || `TikTok inbox init HTTP ${init.status}`);
   }
+  requireDestination(post, live);
   const put = await fetch(json.data.upload_url, {
     method: "PUT",
     headers: {
@@ -242,6 +275,7 @@ async function publishX(account: SocialAccount, post: Publication): Promise<stri
   if (!account.accessToken) throw new Error("X not connected");
   const text = withDisclosure(post.caption || post.title || "", post.disclosure || "", 280);
   if (!text) throw new Error("X needs a caption");
+  requireDestination(post, account);
   const res = await fetch("https://api.twitter.com/2/tweets", {
     method: "POST",
     headers: { Authorization: `Bearer ${account.accessToken}`, "Content-Type": "application/json" },
@@ -275,6 +309,7 @@ export async function listPinterestBoards(account: SocialAccount): Promise<Pinte
     const url = new URL(`${PINTEREST_API}/v5/boards`);
     url.searchParams.set("page_size", "250");
     if (bookmark) url.searchParams.set("bookmark", bookmark);
+    requireLogin(account);
     const res = await fetch(url, { headers: { Authorization: `Bearer ${account.accessToken}` } });
     const json = (await res.json()) as {
       items?: { id?: string; name?: string; privacy?: string }[];
@@ -293,12 +328,13 @@ export async function listPinterestBoards(account: SocialAccount): Promise<Pinte
     out.push(created);
   }
   if (out.length && account.lastError?.includes("at least one board")) {
-    upsertSocialAccount({ ...account, lastError: undefined, connectionState: "connected" });
+    updateBoundAccount(account, { lastError: undefined, connectionState: "connected" });
   }
   return out;
 }
 
 async function createPinterestBoard(account: SocialAccount, name: string): Promise<PinterestBoard> {
+  requireLogin(account);
   const res = await fetch(`${PINTEREST_API}/v5/boards`, {
     method: "POST",
     headers: { Authorization: `Bearer ${account.accessToken}`, "Content-Type": "application/json" },
@@ -327,10 +363,12 @@ export async function resolvePinterestBoard(account: SocialAccount, picked?: str
 async function publishPinterest(account: SocialAccount, post: Publication): Promise<string> {
   if (!account.accessToken) throw new Error("Pinterest not connected");
   const file = await fileForUpload(post.mediaUrl);
+  requireDestination(post, account);
   const boardId = (await resolvePinterestBoard(account, post.boardId)).id;
   const data = fs.readFileSync(file).toString("base64");
   const ext = extOf(file);
   const contentType = ext === ".png" ? "image/png" : ext === ".webp" ? "image/webp" : "image/jpeg";
+  requireDestination(post, account);
   const res = await fetch(`${PINTEREST_API}/v5/pins`, {
     method: "POST",
     headers: { Authorization: `Bearer ${account.accessToken}`, "Content-Type": "application/json" },
@@ -348,11 +386,27 @@ async function publishPinterest(account: SocialAccount, post: Publication): Prom
   return json.id;
 }
 
-export async function publishNow(post: Publication): Promise<Publication> {
-  const account = getSocialAccount(post.accountId);
-  if (!account) throw new Error("account missing");
-  if (account.status !== "active") throw new Error("account paused");
-  updatePublication(post.id, { status: "publishing", error: undefined });
+export async function publishNow(request: Publication, exportOnly = false): Promise<Publication> {
+  const claim = withDistributionLock(() => {
+    const current = getPublication(request.id);
+    if (!current) throw new Error("Post no longer exists");
+    if (current.status === "publishing" || (!exportOnly && current.approval !== "approved")) {
+      return { stopped: current };
+    }
+    const account = getSocialAccount(current.accountId);
+    if (!account || current.platform !== account.platform || !current.targetKey ||
+        current.targetKey !== targetKey(account)) {
+      return { stopped: holdForReview(current) };
+    }
+    if (current.targetKey !== request.targetKey || current.updatedAt !== request.updatedAt ||
+        (!exportOnly && (current.status === "published" || current.status === "exported"))) {
+      return { stopped: current };
+    }
+    const post = updatePublication(current.id, { status: "publishing", error: undefined })!;
+    return { account, post: exportOnly ? { ...post, mode: "export" as const } : post };
+  });
+  if (claim.stopped) return claim.stopped;
+  const { post, account } = claim;
 
   try {
     if (post.mode === "export" || !account.accessToken) {
@@ -393,7 +447,7 @@ export async function publishNow(post: Publication): Promise<Publication> {
     if (post.platform === "pinterest") {
       if (post.mediaType === "video") throw new Error("Pinterest Direct is stills. Use Export for video.");
       const id = await publishPinterest(account, post);
-      upsertSocialAccount({ ...account, lastError: undefined, connectionState: "connected" });
+      updateBoundAccount(account, { lastError: undefined, connectionState: "connected" });
       return updatePublication(post.id, {
         status: "published",
         platformPostId: id,
@@ -417,8 +471,11 @@ export async function publishNow(post: Publication): Promise<Publication> {
       publishedAt: new Date().toISOString(),
     })!;
   } catch (err) {
+    if (err instanceof DestinationChanged || targetKey(getSocialAccount(post.accountId)) !== post.targetKey) {
+      return holdForReview(post);
+    }
     const message = err instanceof Error ? err.message : String(err);
-    upsertSocialAccount({ ...account, lastError: message, connectionState: account.accessToken ? "error" : account.connectionState });
+    updateBoundAccount(account, { lastError: message, connectionState: account.accessToken ? "error" : account.connectionState });
     return updatePublication(post.id, {
       status: "failed",
       error: message,

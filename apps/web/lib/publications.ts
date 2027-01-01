@@ -1,3 +1,4 @@
+import { withDistributionLock, writeDistributionFile } from "./distribution-store";
 import { randomUUID } from "node:crypto";
 import fs from "node:fs";
 import path from "node:path";
@@ -11,6 +12,7 @@ export type Privacy = "private" | "unlisted" | "public";
 export type Publication = {
   id: string;
   accountId: string;
+  targetKey?: string; // Older rows require explicit confirmation before publishing.
   platform: SocialPlatform;
   characterId?: string;
   mediaUrl: string;
@@ -54,16 +56,13 @@ function nowIso() {
 function readStore(): Store {
   const file = filePath();
   if (!fs.existsSync(file)) return { posts: [] };
-  try {
-    const raw = JSON.parse(fs.readFileSync(file, "utf8")) as Partial<Store>;
-    return { posts: raw.posts || [] };
-  } catch {
-    return { posts: [] };
-  }
+  const raw = JSON.parse(fs.readFileSync(file, "utf8")) as Partial<Store>;
+  if (!Array.isArray(raw.posts)) throw new Error("Invalid publication store");
+  return { posts: raw.posts };
 }
 
 function writeStore(store: Store) {
-  fs.writeFileSync(filePath(), JSON.stringify(store, null, 2), "utf8");
+  writeDistributionFile(filePath(), store);
 }
 
 export function listPublications(): Publication[] {
@@ -76,38 +75,42 @@ export function getPublication(id: string): Publication | undefined {
   return readStore().posts.find((p) => p.id === id);
 }
 
-export function createPublication(input: Omit<Publication, "id" | "createdAt" | "updatedAt" | "retryCount" | "status"> & { status?: PostStatus }): Publication {
-  const store = readStore();
-  const now = nowIso();
-  const row: Publication = {
-    ...input,
-    id: randomUUID(),
-    retryCount: 0,
-    status: input.status || (input.scheduledAt ? "scheduled" : "draft"),
-    createdAt: now,
-    updatedAt: now,
-  };
-  store.posts.unshift(row);
-  writeStore(store);
-  return row;
+export type NewPublication = Omit<Publication, "id" | "createdAt" | "updatedAt" | "retryCount" | "targetKey"> & { targetKey: string };
+
+// Commit a validated batch in a single replacement, including multi-account requests.
+export function createPublications(inputs: NewPublication[]): Publication[] {
+  return withDistributionLock(() => {
+    const store = readStore();
+    const now = nowIso();
+    const rows = inputs.map(input => ({
+      ...input, id: randomUUID(), retryCount: 0, createdAt: now, updatedAt: now,
+    }));
+    store.posts.unshift(...rows);
+    writeStore(store);
+    return rows;
+  });
 }
 
 export function updatePublication(id: string, patch: Partial<Publication>): Publication | undefined {
-  const store = readStore();
-  const i = store.posts.findIndex((p) => p.id === id);
-  if (i < 0) return undefined;
-  store.posts[i] = { ...store.posts[i], ...patch, id, updatedAt: nowIso() };
-  writeStore(store);
-  return store.posts[i];
+  return withDistributionLock(() => {
+    const store = readStore();
+    const i = store.posts.findIndex((p) => p.id === id);
+    if (i < 0) return undefined;
+    store.posts[i] = { ...store.posts[i], ...patch, id, updatedAt: nowIso() };
+    writeStore(store);
+    return store.posts[i];
+  });
 }
 
 export function deletePublication(id: string): boolean {
-  const store = readStore();
-  const n = store.posts.length;
-  store.posts = store.posts.filter((p) => p.id !== id);
-  if (store.posts.length === n) return false;
-  writeStore(store);
-  return true;
+  return withDistributionLock(() => {
+    const store = readStore();
+    const n = store.posts.length;
+    store.posts = store.posts.filter((p) => p.id !== id);
+    if (store.posts.length === n) return false;
+    writeStore(store);
+    return true;
+  });
 }
 
 export function duePublications(now = Date.now()): Publication[] {

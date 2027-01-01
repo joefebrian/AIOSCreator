@@ -14,7 +14,8 @@ export type MotionEngineId =
   | "dreamactor-v2"
   | "wan-3-0"
   | "wan-3-0-std"
-  | "grok-imagine-video";
+  | "grok-imagine-video"
+  | "muse-video-2";
 
 export type MotionProvider = {
   id: string;
@@ -98,6 +99,13 @@ export const MOTION_PRESETS: {
     model: "grok-imagine-video-1.5",
     hint: "I2V 3–15s 720p 9:16. Adult-capable. Same XAI_API_KEY as Imagine stills.",
   },
+  {
+    id: "muse-video-2",
+    name: "Meta · Muse Video 2",
+    baseURL: "https://api.meta.ai/v1",
+    model: "muse-video-2.0",
+    hint: "Still + refs → 4–30s 720p with audio. Same Meta key as Muse Image. Not a second key.",
+  },
 ];
 
 function filePath() {
@@ -143,6 +151,7 @@ function envKeyFor(engineId: string) {
   if (engineId === "grok-imagine-video") {
     return (process.env.XAI_VIDEO_API_KEY || process.env.XAI_API_KEY || "").trim();
   }
+  if (engineId === "muse-video-2") return (process.env.MODEL_API_KEY || process.env.META_API_KEY || "").trim();
   return "";
 }
 
@@ -245,6 +254,7 @@ export function addMotionProvider(input: {
     });
   }
   if (row.engineId === "grok-imagine-video") upsertApiProvider("xai", row.apiKey, row.baseURL);
+  if (row.engineId === "muse-video-2") upsertApiProvider("meta", row.apiKey, row.baseURL || "https://api.meta.ai/v1");
   return row.id;
 }
 

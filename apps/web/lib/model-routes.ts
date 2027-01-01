@@ -53,6 +53,7 @@ export const MODEL_ROUTES: Record<string, Array<ApiProviderId | "comfy">> = {
   "wan-3-0": ["dashscope"],
   "wan-3-0-std": ["dashscope"],
   "grok-imagine-video": ["xai"],
+  "muse-video-2": ["meta"],
   "flux2-klein-4b": ["comfy"],
   "flux2-klein-base-9b": ["comfy"],
   sd15: ["comfy"],
@@ -90,6 +91,7 @@ const WIRED: Record<string, Array<ApiProviderId | "comfy">> = {
   "wan-3-0": ["dashscope"],
   "wan-3-0-std": ["dashscope"],
   "grok-imagine-video": ["xai"],
+  "muse-video-2": ["meta"],
 };
 
 export function isWired(modelId: string, provider: ApiProviderId | "comfy") {
@@ -122,6 +124,7 @@ export const MODEL_SLUG: Partial<Record<string, Partial<Record<ApiProviderId, st
   "kling-image-omni": { kling: "kling-v3-omni" },
   "kolors-virtual-try-on": { kling: "kolors-virtual-try-on-v1-5" },
   "grok-imagine-video": { xai: "grok-imagine-video-1.5" },
+  "muse-video-2": { meta: "muse-video-2.0" },
   "nano-banana": { gemini: "gemini-nano-banana-2.1" },
 };
 

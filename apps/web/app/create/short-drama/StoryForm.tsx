@@ -16,6 +16,7 @@ export const MODELS = [
   ["wan-3-0-std", "Wan 3.0"],
   ["kling-3-0-std", "Kling 3.0 Standard"],
   ["grok-imagine-video", "Grok Imagine Video 1.5"],
+  ["muse-video-2", "Muse Video 2"],
 ] as const;
 
 export type Library = {

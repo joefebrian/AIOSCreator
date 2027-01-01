@@ -31,6 +31,7 @@ const CLOUD_MODELS = new Set([
   "kling-image-omni",
   "kolors-virtual-try-on",
   "grok-imagine-video",
+  "muse-video-2",
   "seedream-5-pro",
   "seedream-5-lite",
   "seedream-4-5",

@@ -1,6 +1,7 @@
 "use client";
 
-import { useEffect, useMemo, useState, type ReactNode } from "react";
+import Link from "next/link";
+import { useLayoutEffect, useMemo, useRef, useState, type ReactNode } from "react";
 import { AFFILIATE_DISCLOSURE } from "@/lib/affiliate-skill";
 import { cn } from "@/lib/cn";
 import type { Character } from "@/lib/character-types";
@@ -21,6 +22,7 @@ export type GalleryJob = {
 };
 
 export type GalleryItem = {
+  revision?: string;
   id: string;
   kind: "image" | "video";
   url: string;
@@ -35,14 +37,99 @@ export type GalleryItem = {
   upscaled: boolean;
 };
 
+// Empty segments stay empty, including on browsers that supply a display date
+// for an unset native picker. A complete draft uses local YYYY-MM-DDTHH:mm.
+const months = ["Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec"];
+const timeFieldClass = "h-8 min-w-0 flex-1 rounded-lg border border-[#E5E7EB] px-1 py-1.5 text-[12px] font-normal text-[#111827]";
+
+function localSchedule(value: string) {
+  if (!/^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}$/.test(value)) return null;
+  const date = new Date(value);
+  const [year, month, day, hour, minute] = value.split(/[-T:]/).map(Number);
+  // Reject rollover (e.g. 31 April) and skipped local times at DST transitions.
+  if (!year || date.getFullYear() !== year || date.getMonth() + 1 !== month ||
+      date.getDate() !== day || date.getHours() !== hour || date.getMinutes() !== minute) return null;
+  return date;
+}
+
+type PublishDraft = {
+  version: number;
+  platform: string;
+  accountId: string;
+  accountKey: string;
+  boardId: string | null;
+  boardName: string;
+  when: string;
+  caption: string;
+  commercial: boolean;
+  disclosure: string;
+};
+
+// Approval and request state must never be part of a restored draft.
+const emptyDraft: PublishDraft = {
+  version: 0, platform: "", accountId: "", accountKey: "", boardId: "", boardName: "", when: "", caption: "",
+  commercial: true, disclosure: AFFILIATE_DISCLOSURE,
+};
+
 type PublishLogin = {
   id: string;
   platform: string;
   accountName: string;
   handle?: string;
+  platformUserId?: string;
+  targetKey?: string;
   hasToken: boolean;
   status?: string;
 };
+
+function accountKey(login: PublishLogin) {
+  return JSON.stringify([
+    login.id, login.platform, login.platformUserId, login.targetKey, login.accountName, login.handle, login.status, login.hasToken,
+  ]);
+}
+
+function accountFields(login: PublishLogin) {
+  return { platform: login.platform, accountId: login.id, accountKey: accountKey(login), boardId: "", boardName: "" };
+}
+
+type PublishBoard = { id: string; name: string };
+
+type PublishAttempt = {
+  id: number;
+  draft: PublishDraft;
+  body: string;
+  approval: "approved" | "pending";
+  status: "saving" | "saved" | "rejected" | "unknown";
+  error?: string;
+};
+
+const noBoard = { boardId: "", boardName: "" };
+const noAccount = { accountId: "", accountKey: "", ...noBoard };
+
+function revise(draft: PublishDraft, patch: Partial<PublishDraft>): PublishDraft {
+  return { ...draft, ...patch, version: draft.version + 1 };
+}
+
+async function loadAccounts(): Promise<PublishLogin[]> {
+  const res = await fetch("/api/distribute/accounts", { cache: "no-store" });
+  if (!res.ok) throw new Error("Login lookup failed");
+  const json = await res.json();
+  if (json.error || !Array.isArray(json.accounts)) throw new Error("Invalid login list");
+  return json.accounts.filter((a: PublishLogin) =>
+    a.id && a.platform && typeof a.targetKey === "string" && a.targetKey && typeof a.hasToken === "boolean" && (a.status === undefined || a.status === "active"));
+}
+
+async function loadBoards(accountId: string): Promise<PublishBoard[]> {
+  const res = await fetch(`/api/distribute/boards?accountId=${encodeURIComponent(accountId)}`, { cache: "no-store" });
+  if (!res.ok) throw new Error("Board lookup failed");
+  const json = await res.json();
+  if (json.error || !Array.isArray(json.boards)) throw new Error("Invalid board list");
+  return json.boards.filter((b: PublishBoard) => b.id && b.name);
+}
+
+function matchesBoard(row: PublishBoard, draft: PublishDraft) {
+  return row.id === draft.boardId && row.name === draft.boardName;
+}
 
 const PLATFORM_LABEL: Record<string, string> = {
   pinterest: "Pinterest",
@@ -109,38 +196,21 @@ export function CharacterGallery({
   onUpscaleVideo?: (mediaUrl: string) => void;
   onDeleteMedia?: (url: string, item: GalleryItem) => void;
   onToggleInspiration?: (item: GalleryItem) => void;
-  onUseAsReference?: (item: GalleryItem) => void;
+  onUseAsReference?: (item: GalleryItem, file: string) => void;
   referenceLabel?: string;
   referenceAlways?: boolean;
   focusKind?: "image" | "video";
   sharedInspiration?: Character["inspiration"];
 }) {
   const [board, setBoard] = useState<Board>("generation");
-  const [tab, setTab] = useState<Tab>(focusKind === "video" ? "video" : "image");
-  useEffect(() => {
-    if (focusKind === "video") setTab("video");
-    if (focusKind === "image") setTab("image");
-  }, [focusKind]);
-  const [preview, setPreview] = useState<GalleryItem | null>(null);
-  const [copied, setCopied] = useState(false);
-  const [publishOpen, setPublishOpen] = useState(false);
-  const [logins, setLogins] = useState<PublishLogin[]>([]);
-  const [platform, setPlatform] = useState("pinterest");
-  const [accountId, setAccountId] = useState("");
-  const [when, setWhen] = useState("");
-  const [caption, setCaption] = useState("");
-  const [commercial, setCommercial] = useState(true);
-  const [disclosure, setDisclosure] = useState(AFFILIATE_DISCLOSURE);
-  const [boards, setBoards] = useState<{ id: string; name: string }[]>([]);
-  const [boardId, setBoardId] = useState("");
-  const [boardsNote, setBoardsNote] = useState("");
-  const [approve, setApprove] = useState(false);
-  const [publishBusy, setPublishBusy] = useState(false);
-  const [captionBusy, setCaptionBusy] = useState(false);
-  const [publishNote, setPublishNote] = useState("");
-  const [publishError, setPublishError] = useState("");
-
-  const pins = sharedInspiration ?? character.inspiration ?? [];
+  // A new tool can request a different media kind. Preserve manual tab
+  // choices on ordinary re-renders and keep the rest of the Gallery mounted.
+  const [active, setActive] = useState<{ focus: typeof focusKind; tab: Tab }>({
+    focus: focusKind, tab: focusKind ?? "image",
+  });
+  const tab = active.focus === focusKind ? active.tab : focusKind ?? active.tab;
+  if (active.focus !== focusKind) setActive({ focus: focusKind, tab });
+  const pins = useMemo(() => sharedInspiration ?? character.inspiration ?? [], [sharedInspiration, character.inspiration]);
   const pinnedUrls = useMemo(() => new Set(pins.map((p) => p.url)), [pins]);
   const generated = useMemo(() => buildItems(character, jobs, engineNames), [character, jobs, engineNames]);
   const inspired = useMemo(
@@ -152,6 +222,7 @@ export function CharacterGallery({
         label: p.label || "Inspiration",
         prompt: "",
         createdAt: p.addedAt,
+        revision: p.addedAt,
         upscaled: false,
       })) satisfies GalleryItem[],
     [pins],
@@ -165,132 +236,378 @@ export function CharacterGallery({
     "4k-video": items.filter((i) => inTab(i, "4k-video")).length,
   };
 
-  useEffect(() => {
-    if (!publishOpen || logins.length) return;
-    let stop = false;
-    void fetch("/api/distribute/accounts")
-      .then((r) => r.json())
-      .then((json) => {
-        if (stop) return;
-        const rows = ((json.accounts || []) as PublishLogin[]).filter((a) => a.status !== "paused");
-        setLogins(rows);
-        const pin = rows.find((a) => a.platform === "pinterest" && a.hasToken) || rows.find((a) => a.hasToken) || rows[0];
-        if (pin) {
-          setPlatform(pin.platform);
-          setAccountId(pin.id);
-        }
-      })
-      .catch(() => {
-        if (!stop) setPublishError("Could not load logins.");
-      });
-    return () => {
-      stop = true;
-    };
-  }, [publishOpen, logins.length]);
-
-  useEffect(() => {
-    setPublishNote("");
-    setPublishError("");
-  }, [preview?.id]);
-
-  useEffect(() => {
-    if (!preview) return;
-    setCopied(false);
-    const onKey = (e: KeyboardEvent) => {
-      if (e.key === "Escape") setPreview(null);
-    };
-    window.addEventListener("keydown", onKey);
-    return () => window.removeEventListener("keydown", onKey);
-  }, [preview]);
-
-  const platformLogins = logins.filter((a) => a.platform === platform);
-  const login = platformLogins.find((a) => a.id === accountId) || platformLogins[0];
-  const platforms = [...new Set(logins.map((a) => a.platform))];
-
-  useEffect(() => {
-    if (!publishOpen || platform !== "pinterest" || !login?.hasToken || preview?.kind === "video") {
-      setBoards([]);
-      setBoardId("");
-      setBoardsNote("");
+  // A slot can be regenerated in place. Never use a saved GalleryItem as
+  // evidence that its file and generation are still in the current gallery.
+  const [selection, setSelection] = useState("");
+  const assetKey = (item: GalleryItem) => JSON.stringify([
+    character.id, board, item.kind, item.id, item.revision, item.url, tab, tabFile(item, tab),
+  ]);
+  const resolveSelection = () => selection ? visible.find((item) => assetKey(item) === selection) : undefined;
+  const preview = resolveSelection();
+  if (selection && !preview) setSelection("");
+  const viewer = useRef<HTMLDialogElement>(null);
+  const opener = useRef<HTMLButtonElement | null>(null);
+  const galleryHeading = useRef<HTMLHeadingElement>(null);
+  // Safari and programmatic activations can leave activeElement on the body.
+  // Keep the actual trigger across re-renders and restore it after unmount.
+  const openAsset = preview ? selection : "";
+  useLayoutEffect(() => {
+    if (!openAsset) {
+      const button = opener.current;
+      if (!button) return;
+      opener.current = null;
+      const target = button.isConnected && !button.disabled ? button : galleryHeading.current;
+      target?.focus({ preventScroll: true });
+      target?.scrollIntoView({ block: "nearest", inline: "nearest" });
       return;
     }
-    let stop = false;
-    setBoardsNote("");
-    void fetch(`/api/distribute/boards?accountId=${encodeURIComponent(login.id)}`)
-      .then((r) => r.json())
-      .then((json) => {
-        if (stop) return;
-        const rows = ((json.boards || []) as { id: string; name: string }[]).filter((b) => b.id && b.name);
-        setBoards(rows);
-        setBoardId((cur) => (rows.some((b) => b.id === cur) ? cur : rows[0]?.id || ""));
-        if (json.error) setBoardsNote(json.error);
-        else if (!rows.length) setBoardsNote("This login has no board yet.");
-      })
-      .catch(() => {
-        if (!stop) setBoardsNote("Could not load boards.");
-      });
+    const dialog = viewer.current;
+    if (!dialog) return;
+    if (!dialog.open) dialog.showModal();
+    // Key events outside an embedded workspace never reach the dialog.
+    // Leave in-dialog Escape to the browser and respect any higher modal.
+    const doc = dialog.ownerDocument;
+    const host = doc.defaultView?.frameElement?.ownerDocument;
+    function onOutsideEscape(event: KeyboardEvent) {
+      if (event.key !== "Escape" || event.defaultPrevented || event.isComposing || event.repeat ||
+          event.altKey || event.ctrlKey || event.metaKey || event.shiftKey) return;
+      if (!dialog?.open || !dialog.isConnected) return;
+      if (event.currentTarget === doc && dialog.contains(event.target as Node)) return;
+      if (host?.querySelector("dialog:modal") || doc.querySelectorAll("dialog:modal").length !== 1) return;
+      event.preventDefault();
+      // Reuse onCancel, including its draft handling and focus restoration.
+      if (typeof dialog.requestClose === "function") dialog.requestClose();
+      else dialog.dispatchEvent(new Event("cancel", { cancelable: true }));
+    }
+    doc.addEventListener("keydown", onOutsideEscape);
+    host?.addEventListener("keydown", onOutsideEscape);
     return () => {
-      stop = true;
+      doc.removeEventListener("keydown", onOutsideEscape);
+      host?.removeEventListener("keydown", onOutsideEscape);
+      if (dialog.open) dialog.close();
     };
-  }, [publishOpen, platform, login?.id, login?.hasToken, preview?.kind]);
+  }, [openAsset]);
+  const [copied, setCopied] = useState(false);
+  const [publishOpen, setPublishOpen] = useState(false);
+  const [choosingTime, setChoosingTime] = useState(false);
+  const timeInput = useRef<HTMLSelectElement>(null);
+  useLayoutEffect(() => {
+    if (choosingTime) timeInput.current?.focus();
+  }, [choosingTime]);
+  const [logins, setLogins] = useState<PublishLogin[]>([]);
+  const [drafts, setDrafts] = useState<Record<string, PublishDraft>>({});
+  const draftKey = preview ? selection : "";
+  const fields = drafts[draftKey] ?? emptyDraft;
+  const { caption, when, commercial, disclosure } = fields;
+  const [boards, setBoards] = useState<PublishBoard[]>([]);
+  const [boardsNote, setBoardsNote] = useState("");
+  const [accountNote, setAccountNote] = useState("");
+  const [approvedTarget, setApprovedTarget] = useState("");
+  const [captionBusy, setCaptionBusy] = useState(false);
+  const [publishError, setPublishError] = useState("");
+  const [checking, setChecking] = useState(false);
 
-  function pickPlatform(next: string) {
-    setPlatform(next);
-    const rows = logins.filter((a) => a.platform === next);
-    const chosen = rows.find((a) => a.hasToken) || rows[0];
-    setAccountId(chosen?.id || "");
-    setPublishNote("");
+  // A submitted request outlives its dialog. Keep each receipt with the
+  // exact draft that was sent, in component memory only.
+  const [attempts, setAttempts] = useState<Record<string, PublishAttempt[]>>({});
+  const nextId = useRef(0);
+  const posting = useRef(new Set<string>());
+  const history = attempts[draftKey] ?? [];
+  const last = history.at(-1);
+  const result = last?.draft.version === fields.version ? last : undefined;
+  const unknown = history.filter((entry) => entry.status === "unknown");
+  const publishBusy = checking || last?.status === "saving";
+
+  // Only preflight and Revamp depend on the currently open form.
+  const operation = useRef<symbol | null>(null);
+
+  useLayoutEffect(() => () => { operation.current = null; }, [draftKey, publishOpen]);
+
+  function resetPublishFeedback() {
+    operation.current = null;
+    setCaptionBusy(false);
+    setApprovedTarget("");
+    setChecking(false);
     setPublishError("");
   }
 
+  function resetDestination() {
+    setBoards([]);
+    setBoardsNote("");
+  }
+
+  function resetAccounts() {
+    setLogins([]);
+    setAccountNote("");
+    resetDestination();
+  }
+
+  function setPreview(item: GalleryItem | null) {
+    resetPublishFeedback();
+    resetAccounts();
+    setCopied(false);
+    setChoosingTime(false);
+    setSelection(item ? assetKey(item) : "");
+  }
+
+  function updateDraft(patch: Partial<PublishDraft>) {
+    resetPublishFeedback();
+    setDrafts((prev) => ({ ...prev, [draftKey]: revise(prev[draftKey] ?? emptyDraft, patch) }));
+  }
+
+  // Revalidate destinations on every open. Remember even the first default
+  // so a missing login or board cannot silently redirect a restored draft.
+  useLayoutEffect(() => {
+    if (!draftKey || !publishOpen) return;
+    let stop = false;
+    void loadAccounts().then((rows) => {
+      if (stop) return;
+      setLogins(rows);
+      const preferred = rows.find((a) => a.platform === "pinterest" && a.hasToken) || rows.find((a) => a.hasToken) || rows[0];
+      if (!preferred) setAccountNote("No active login. Connect an account in Distribute.");
+      setDrafts((prev) => {
+        const current = prev[draftKey];
+        if (current) {
+          if (!current.accountId || rows.some((a) => accountKey(a) === current.accountKey)) return prev;
+          return { ...prev, [draftKey]: revise(current, noAccount) };
+        }
+        if (!preferred) return prev;
+        // Only a brand-new draft may take the first board automatically.
+        return { ...prev, [draftKey]: { ...emptyDraft, ...accountFields(preferred), boardId: null } };
+      });
+    }).catch(() => {
+      if (stop) return;
+      setAccountNote("Could not load logins. Reopen Add to publish to check again.");
+      setDrafts((prev) => prev[draftKey]?.accountId
+        ? { ...prev, [draftKey]: revise(prev[draftKey], noAccount) } : prev);
+    });
+    return () => { stop = true; };
+  }, [publishOpen, draftKey]);
+
+  const platform = fields.platform || "pinterest";
+  const platformLogins = logins.filter((a) => a.platform === platform);
+  const login = platformLogins.find((a) => a.id === fields.accountId && accountKey(a) === fields.accountKey);
+  const platforms = [...new Set(logins.map((a) => a.platform))];
+  const boardId = boards.find((b) => matchesBoard(b, fields))?.id || "";
+  const requiresBoard = platform === "pinterest" && preview?.kind === "image" && !!login?.hasToken;
+  const destinationReady = !!login?.targetKey && (!requiresBoard || !!boardId);
+
+  useLayoutEffect(() => {
+    if (!publishOpen || !requiresBoard || !login) return;
+    let stop = false;
+    void loadBoards(login.id).then((rows) => {
+      if (stop) return;
+      setBoards(rows);
+      if (!rows.length) setBoardsNote("This login has no board yet.");
+      setDrafts((prev) => {
+        const current = prev[draftKey];
+        if (!current || current.accountKey !== accountKey(login)) return prev;
+        if (current.boardId === null && rows.length) {
+          return { ...prev, [draftKey]: revise(current, { boardId: rows[0].id, boardName: rows[0].name }) };
+        }
+        if (current.boardId === "" || rows.some((b) => matchesBoard(b, current))) return prev;
+        return { ...prev, [draftKey]: revise(current, noBoard) };
+      });
+    }).catch(() => {
+      if (stop) return;
+      setBoardsNote("Could not load boards. Reopen Add to publish to check again.");
+      setDrafts((prev) => {
+        const current = prev[draftKey];
+        if (!current || current.accountKey !== accountKey(login)) return prev;
+        return { ...prev, [draftKey]: revise(current, noBoard) };
+      });
+    });
+    return () => { stop = true; };
+  }, [publishOpen, draftKey, requiresBoard, login]);
+
+  function pickPlatform(next: string) {
+    if (next === platform) return;
+    resetDestination();
+    updateDraft({ ...noAccount, platform: next });
+  }
+
+  const video = preview?.kind === "video";
+  const scheduled = localSchedule(when);
+  const validTime = !when || !!scheduled;
+  const [year = "", month = "", day = "", hour = "", minute = ""] = when.split(/[-T:]/);
+  const parts = { year, month, day, hour, minute };
+  function changeTime(part: keyof typeof parts, value: string) {
+    const next = { ...parts, [part]: value };
+    const time = `${next.year}-${next.month}-${next.day}T${next.hour}:${next.minute}`;
+    updateDraft({ when: Object.values(next).some(Boolean) ? time : "" });
+  }
+  function timeSelect(part: "day" | "month" | "hour" | "minute", label: string, hint: string, count: number) {
+    const offset = part === "month" || part === "day" ? 1 : 0;
+    return (
+      <select
+        ref={part === "day" ? timeInput : undefined}
+        aria-label={label}
+        value={parts[part]}
+        onChange={(e) => changeTime(part, e.target.value)}
+        className={timeFieldClass}
+      >
+        <option value="">{hint}</option>
+        {Array.from({ length: count }, (_, i) => {
+          const value = String(i + offset).padStart(2, "0");
+          return <option key={value} value={value}>{part === "month" ? months[i] : value}</option>;
+        })}
+      </select>
+    );
+  }
+  const payload = login && preview ? {
+    accountIds: [login.id],
+    targets: [{ accountId: login.id, targetKey: login.targetKey }],
+    characterId: character.id,
+    mediaUrl: tabFile(preview, tab),
+    mediaType: video ? "video" : "image",
+    caption: caption.trim(),
+    commercial,
+    disclosure: commercial ? disclosure.trim() : "",
+    boardId: login.platform === "pinterest" && !video ? boardId : undefined,
+    mode: publishMode(login.platform, login.hasToken, video),
+    approval: "pending",
+    scheduledAt: scheduled?.toISOString(),
+  } : null;
+  const target = JSON.stringify([draftKey, fields.accountKey, fields.boardName, { ...payload, approval: "approved" }]);
+  const approve = destinationReady && approvedTarget === target;
+  const canSubmit = destinationReady && validTime && !publishBusy && !captionBusy && !(approve && commercial && !disclosure.trim());
+
   async function addToPublish() {
-    if (!preview || !login) return;
-    const mediaUrl = tabFile(preview, tab);
-    const video = preview.kind === "video";
-    setPublishBusy(true);
+    if (!payload || !canSubmit || operation.current || posting.current.has(draftKey) || !preview || !login) return;
+    const currentAsset = () => board === "generation"
+      ? buildItems(character, jobs, engineNames).some((item) => inTab(item, tab) && assetKey(item) === selection)
+      : pins.some((pin) => pin.url === preview.url && pin.addedAt === preview.revision && pin.kind === preview.kind);
+    if (!currentAsset()) {
+      setPreview(null);
+      return;
+    }
+
+    // Claim the click before awaiting either lookup. Editing the form,
+    // switching assets or closing the dialog cancels this intent only.
+    const token = Symbol();
+    operation.current = token;
+    setApprovedTarget("");
+    setChecking(true);
     setPublishError("");
-    setPublishNote("");
+    const owns = () => operation.current === token && currentAsset();
+    function verifyAccount(accounts: PublishLogin[]) {
+      const matches = accounts.filter((a) => a.id === fields.accountId);
+      if (matches.length === 1 && accountKey(matches[0]) === fields.accountKey) return true;
+      resetDestination();
+      setLogins(accounts);
+      updateDraft(noAccount);
+      setAccountNote("Login changed or unavailable. Choose a login again.");
+      return false;
+    }
+    let checkingBoard = false;
+    try {
+      const accounts = await loadAccounts();
+      if (!owns() || !verifyAccount(accounts)) return;
+      if (requiresBoard) {
+        checkingBoard = true;
+        const choices = await loadBoards(login.id);
+        if (!owns()) return;
+        if (!choices.some((b) => matchesBoard(b, fields))) {
+          setBoards(choices);
+          updateDraft(noBoard);
+          setBoardsNote("Board changed or unavailable. Choose a board again.");
+          return;
+        }
+        checkingBoard = false;
+      }
+      // A delayed response can describe a login that has since been replaced.
+      // Start this independent read only after the previous checks have settled.
+      // No await between verifying the final snapshot and dispatching the POST.
+      const confirmed = await loadAccounts();
+      if (!owns() || !verifyAccount(confirmed)) return;
+    } catch {
+      if (!owns()) return;
+      if (checkingBoard) {
+        resetDestination();
+        updateDraft(noBoard);
+        setBoardsNote("Could not verify boards. Reopen Add to publish and choose a board.");
+      } else {
+        resetAccounts();
+        updateDraft(noAccount);
+        setAccountNote("Could not verify logins. Reopen Add to publish and choose a login.");
+      }
+      return;
+    } finally {
+      if (operation.current === token) {
+        operation.current = null;
+        setChecking(false);
+      }
+    }
+
+    // From here the POST belongs to the original asset and draft version.
+    const approval = approve ? "approved" : "pending";
+    const attempt: PublishAttempt = {
+      id: ++nextId.current,
+      draft: fields,
+      body: JSON.stringify({ ...payload, approval }),
+      approval,
+      status: "saving",
+    };
+    posting.current.add(draftKey);
+    setAttempts((prev) => ({ ...prev, [draftKey]: [...(prev[draftKey] ?? []), attempt] }));
+
+    function finish(status: PublishAttempt["status"], error?: string) {
+      setAttempts((prev) => ({
+        ...prev,
+        [draftKey]: prev[draftKey].map((entry) => entry.id === attempt.id ? { ...entry, status, error } : entry),
+      }));
+    }
+
     try {
       const res = await fetch("/api/distribute/posts", {
         method: "POST",
         headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({
-          accountIds: [login.id],
-          characterId: character.id,
-          mediaUrl,
-          mediaType: video ? "video" : "image",
-          caption: caption.trim(),
-          commercial,
-          disclosure: commercial ? disclosure.trim() : "",
-          boardId: login.platform === "pinterest" && !video ? boardId : undefined,
-          mode: publishMode(login.platform, login.hasToken, video),
-          approval: approve ? "approved" : "pending",
-          scheduledAt: when ? new Date(when).toISOString() : undefined,
-        }),
+        body: attempt.body,
       });
+      if (res.status >= 400 && res.status < 500 && res.status !== 408) {
+        const rejection = await res.json().catch(() => null);
+        if (rejection?.code === "TARGET_CHANGED") {
+          // Only invalidate the exact login used by this attempt. A later edit
+          // or another asset must keep its own draft and selected destination.
+          setDrafts(prev => {
+            const current = prev[draftKey];
+            if (current?.accountKey !== fields.accountKey) return prev;
+            return { ...prev, [draftKey]: revise(current, noAccount) };
+          });
+          setLogins(prev => prev.filter(item => accountKey(item) !== fields.accountKey));
+        }
+        finish("rejected", typeof rejection?.error === "string" && rejection.error || "Could not add");
+        return;
+      }
       const json = await res.json();
-      if (!res.ok) throw new Error(json.error || "Could not add");
-      const id = json.post?.id || json.posts?.[0]?.id || "";
-      setPublishNote(id ? `Saved. Open Publish to review.` : "Saved.");
-      setCaption("");
-    } catch (err) {
-      setPublishError(err instanceof Error ? err.message : String(err));
+      const id = json?.post?.id || json?.posts?.[0]?.id;
+      if (!res.ok || json?.ok === false || typeof id !== "string" || !id.trim()) throw new Error();
+      finish("saved");
+      setDrafts((prev) => {
+        const current = prev[draftKey];
+        if (!current || current.version !== attempt.draft.version) return prev;
+        return { ...prev, [draftKey]: { ...current, caption: "" } };
+      });
+    } catch {
+      finish("unknown");
     } finally {
-      setPublishBusy(false);
+      posting.current.delete(draftKey);
     }
   }
 
   async function revampCaption() {
-    if (!preview) return;
+    if (!preview || publishBusy || operation.current) return;
     const draft = caption.trim();
     const prompt = preview.prompt?.trim() || "";
     if (!draft && !prompt) {
       setPublishError("Write a caption, or open a still that has a prompt.");
       return;
     }
+    const token = Symbol();
+    operation.current = token;
+    setApprovedTarget("");
     setCaptionBusy(true);
     setPublishError("");
-    setPublishNote("");
     try {
       const res = await fetch("/api/distribute/caption", {
         method: "POST",
@@ -303,13 +620,17 @@ export function CharacterGallery({
         }),
       });
       const json = await res.json();
+      if (operation.current !== token) return;
       if (!res.ok) throw new Error(json.error || "Could not revamp");
       if (!json.caption) throw new Error("Empty caption");
-      setCaption(json.caption);
+      updateDraft({ caption: json.caption });
     } catch (err) {
-      setPublishError(err instanceof Error ? err.message : String(err));
+      if (operation.current === token) setPublishError(err instanceof Error ? err.message : String(err));
     } finally {
-      setCaptionBusy(false);
+      if (operation.current === token) {
+        operation.current = null;
+        setCaptionBusy(false);
+      }
     }
   }
 
@@ -328,10 +649,12 @@ export function CharacterGallery({
   const empty = visible.length === 0;
 
   return (
-    <div className="border-t border-[#E5E7EB] px-4 py-5">
-      <div className="flex items-end justify-center gap-4 text-[13px] font-semibold">
+    <div className="cw-gallery border-t border-[#E5E7EB] px-4 py-5">
+      <div className="flex flex-wrap items-end justify-center gap-4 text-[13px] font-semibold">
+        <h2 ref={galleryHeading} tabIndex={-1} className="mr-auto text-[15px] font-semibold">Gallery</h2>
         <button
           type="button"
+          aria-pressed={board === "generation"}
           onClick={() => setBoard("generation")}
           className={board === "generation" ? "border-b-2 border-[#111827] pb-1" : "pb-1 text-[#9CA3AF]"}
         >
@@ -339,6 +662,7 @@ export function CharacterGallery({
         </button>
         <button
           type="button"
+          aria-pressed={board === "inspiration"}
           onClick={() => setBoard("inspiration")}
           className={board === "inspiration" ? "border-b-2 border-[#111827] pb-1" : "pb-1 text-[#9CA3AF]"}
         >
@@ -350,7 +674,8 @@ export function CharacterGallery({
           <button
             key={t.id}
             type="button"
-            onClick={() => setTab(t.id)}
+            aria-pressed={tab === t.id}
+            onClick={() => setActive({ focus: focusKind, tab: t.id })}
             className={cn(
               "rounded-full px-2.5 py-0.5 font-semibold",
               tab === t.id ? "bg-[#111827] text-white" : "bg-[#F3F4F8] text-[#6B7280]",
@@ -372,7 +697,7 @@ export function CharacterGallery({
                 : "Nothing in this tab yet."}
         </p>
       ) : (
-        <div className="mt-4 grid grid-cols-2 gap-2 sm:grid-cols-3 md:grid-cols-4 lg:grid-cols-5 xl:grid-cols-6">
+        <div className="cw-gallery-grid mt-4 grid grid-cols-2 gap-2 sm:grid-cols-3 md:grid-cols-4 lg:grid-cols-5 xl:grid-cols-6">
           {visible.map((item) => {
             const show4k = tab.startsWith("4k");
             const file = show4k ? item.url4k || item.url : item.url;
@@ -383,8 +708,13 @@ export function CharacterGallery({
               <div
                 key={`${item.id}-${tab}`}
                 className="group relative cursor-pointer overflow-hidden rounded-xl bg-[#F3F4F8] text-left"
-                onClick={() => setPreview(item)}
               >
+                <button type="button" className="absolute inset-0 z-[1] rounded-xl focus-visible:outline-offset-[-3px]"
+                  aria-label={`Preview ${item.label}`} style={{ outlineOffset: -3 }}
+                  onClick={(event) => {
+                    opener.current = event.currentTarget;
+                    setPreview(item);
+                  }} />
                 {item.kind === "video" ? (
                   <video src={src} className="aspect-[3/4] w-full object-cover" muted playsInline preload="metadata" />
                 ) : (
@@ -433,14 +763,15 @@ export function CharacterGallery({
                 {onUseAsReference && item.kind === "image" ? (
                   <button
                     type="button"
-                    title={referenceAlways ? "Use this still as the video first frame" : "Pose and lighting only. Face stays this character."}
+                    data-cw-reference=""
+                    title={referenceLabel === "Add" ? "Use as first frame" : referenceLabel}
                     className={cn(
                       "absolute bottom-1.5 left-1.5 z-10 rounded-md bg-black/75 px-1.5 py-0.5 text-[10px] font-semibold text-white hover:bg-black",
-                      referenceAlways || board === "inspiration" ? "opacity-100" : "opacity-0 group-hover:opacity-100",
+                      referenceAlways || board === "inspiration" ? "opacity-100" : "opacity-0 group-hover:opacity-100 group-focus-within:opacity-100 pointer-coarse:opacity-100",
                     )}
                     onClick={(e) => {
                       e.stopPropagation();
-                      onUseAsReference(item);
+                      onUseAsReference(item, file);
                     }}
                   >
                     {referenceLabel}
@@ -453,7 +784,16 @@ export function CharacterGallery({
       )}
 
       {preview ? (
-        <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/55 p-4" onClick={() => setPreview(null)}>
+        <dialog
+          ref={viewer}
+          aria-label={preview.label}
+          className="m-auto w-full max-w-[min(1400px,96vw)] overflow-visible rounded-2xl bg-transparent p-0 backdrop:bg-black/55"
+          onCancel={(event) => {
+            event.preventDefault();
+            setPreview(null);
+          }}
+          onClick={(e) => { if (e.target === e.currentTarget) setPreview(null); }}
+        >
           <div
             className="max-h-[92vh] w-full max-w-[min(1400px,96vw)] overflow-auto rounded-2xl bg-white shadow-2xl"
             onClick={(e) => e.stopPropagation()}
@@ -501,8 +841,8 @@ export function CharacterGallery({
                 <div className="mt-4 flex flex-row-reverse justify-end gap-1">
                   {onUseAsReference && preview.kind === "image" ? (
                     <IconBtn
-                      title={referenceAlways ? "Use this still as the video first frame" : "Pose and lighting only. Face stays this character."}
-                      onClick={() => onUseAsReference(preview)}
+                      title={referenceLabel === "Add" ? "Use as first frame" : referenceLabel}
+                      onClick={() => onUseAsReference(preview, tabFile(preview, tab))}
                     >
                       <span className="px-0.5 text-[9px] font-bold">{referenceAlways ? "ADD" : "REF"}</span>
                     </IconBtn>
@@ -546,7 +886,12 @@ export function CharacterGallery({
                   <button
                     type="button"
                     className="text-[12px] font-semibold text-[#111827]"
-                    onClick={() => setPublishOpen((open) => !open)}
+                    onClick={() => {
+                      resetPublishFeedback();
+                      resetAccounts();
+                      setChoosingTime(false);
+                      setPublishOpen((open) => !open);
+                    }}
                   >
                     Add to publish
                   </button>
@@ -571,12 +916,24 @@ export function CharacterGallery({
                       ) : (
                         <p className="text-[12px] text-[#6B7280]">Connect a login on Distribute → Accounts.</p>
                       )}
-                      {platformLogins.length > 1 ? (
+                      {accountNote ? <p role="alert" className="text-[12px] text-[#B91C1C]">{accountNote}</p> : null}
+                      {logins.length > 0 && !login ? (
+                        <p role="alert" className="text-[12px] text-[#B91C1C]">Choose a current account before continuing.</p>
+                      ) : null}
+                      {platformLogins.length > 1 || (!login && platformLogins.length > 0) ? (
                         <select
                           value={login?.id || ""}
-                          onChange={(e) => setAccountId(e.target.value)}
+                          onChange={(e) => {
+                            resetDestination();
+                            const chosen = platformLogins.find((a) => a.id === e.target.value);
+                            if (chosen) {
+                              setAccountNote("");
+                              updateDraft(accountFields(chosen));
+                            }
+                          }}
                           className="w-full rounded-lg border border-[#E5E7EB] px-2 py-1.5 text-[12px]"
                         >
+                          {!login ? <option value="" disabled>Choose account</option> : null}
                           {platformLogins.map((a) => (
                             <option key={a.id} value={a.id}>
                               {a.handle ? `@${a.handle.replace(/^@/, "")}` : a.accountName}
@@ -595,10 +952,16 @@ export function CharacterGallery({
                           Board
                           <select
                             value={boardId}
-                            onChange={(e) => setBoardId(e.target.value)}
+                            onChange={(e) => {
+                              const chosen = boards.find((b) => b.id === e.target.value);
+                              if (chosen) {
+                                setBoardsNote("");
+                                updateDraft({ boardId: chosen.id, boardName: chosen.name });
+                              }
+                            }}
                             className="mt-1 w-full rounded-lg border border-[#E5E7EB] px-2 py-1.5 text-[12px] font-normal text-[#111827]"
                           >
-                            {boards.length === 0 ? <option value="">No board yet</option> : null}
+                            {!boardId ? <option value="" disabled>{boards.length ? "Choose board" : "No board yet"}</option> : null}
                             {boards.map((board) => (
                               <option key={board.id} value={board.id}>
                                 {board.name}
@@ -607,21 +970,76 @@ export function CharacterGallery({
                           </select>
                         </label>
                       ) : null}
+                      {requiresBoard && boards.length > 0 && !boardId ? (
+                        <p role="alert" className="text-[12px] text-[#B91C1C]">Choose an available board before continuing.</p>
+                      ) : null}
                       {boardsNote ? <p className="text-[12px] text-[#B91C1C]">{boardsNote}</p> : null}
-                      <label className="block text-[11px] font-semibold text-[#6B7280]">
-                        When
-                        <input
-                          type="datetime-local"
-                          value={when}
-                          onChange={(e) => setWhen(e.target.value)}
-                          className="mt-1 w-full rounded-lg border border-[#E5E7EB] px-2 py-1.5 text-[12px] font-normal text-[#111827]"
-                        />
-                      </label>
+                      <div role="group" aria-label="When">
+                        <div className="flex flex-wrap items-center justify-between gap-2">
+                          <div className="flex items-center gap-2">
+                            <span className="text-[11px] font-semibold text-[#6B7280]">When</span>
+                            {!scheduled ? (
+                              <span role="status" className="rounded-full bg-[#F3F4F8] px-2.5 py-1 text-[11px] font-semibold text-[#374151]">
+                                No schedule
+                              </span>
+                            ) : null}
+                          </div>
+                          <button
+                            type="button"
+                            aria-expanded={!!when || choosingTime}
+                            onClick={() => {
+                              if (when) updateDraft({ when: "" });
+                              setChoosingTime(!when && !choosingTime);
+                            }}
+                            className="rounded-lg border border-[#E5E7EB] px-2 py-1.5 text-[12px] font-semibold text-[#374151]"
+                          >
+                            {scheduled ? "Clear schedule" : when || choosingTime ? "Cancel" : "Set date and time"}
+                          </button>
+                        </div>
+                        {when || choosingTime ? (
+                          <div className="mt-1">
+                            <div className="flex flex-wrap gap-2 text-[11px] font-semibold text-[#6B7280]">
+                              <div style={{ flex: "3 1 192px" }}>
+                                Date
+                                <div className="mt-1 flex gap-1">
+                                  {timeSelect("day", "Day", "DD", 31)}
+                                  {timeSelect("month", "Month", "MMM", 12)}
+                                  <input
+                                    type="text"
+                                    inputMode="numeric"
+                                    aria-label="Year"
+                                    placeholder="YYYY"
+                                    maxLength={4}
+                                    value={year}
+                                    onChange={(e) => changeTime("year", e.target.value.replace(/\D/g, "").slice(0, 4))}
+                                    className={timeFieldClass}
+                                  />
+                                </div>
+                              </div>
+                              <div style={{ flex: "2 1 128px" }}>
+                                Local time (24h)
+                                <div className="mt-1 flex items-center gap-1">
+                                  {timeSelect("hour", "Hour", "HH", 24)}
+                                  <span aria-hidden="true">:</span>
+                                  {timeSelect("minute", "Minute", "MM", 60)}
+                                </div>
+                              </div>
+                            </div>
+                            {!validTime ? (
+                              <p role="status" className="mt-1 text-[12px] text-[#B91C1C]">
+                                {year.length === 4 && month && day && hour && minute
+                                  ? "Choose a valid date and local time."
+                                  : "Complete the date and time or cancel."}
+                              </p>
+                            ) : null}
+                          </div>
+                        ) : null}
+                      </div>
                       <label className="block text-[11px] font-semibold text-[#6B7280]">
                         Caption
                         <textarea
                           value={caption}
-                          onChange={(e) => setCaption(e.target.value)}
+                          onChange={(e) => updateDraft({ caption: e.target.value })}
                           placeholder="Caption"
                           rows={3}
                           className="mt-1 w-full resize-y rounded-lg border border-[#E5E7EB] px-2 py-1.5 text-[12px] font-normal text-[#111827]"
@@ -636,7 +1054,7 @@ export function CharacterGallery({
                         {captionBusy ? "Revamping…" : "Revamp script"}
                       </button>
                       <label className="flex items-center gap-2 text-[12px] text-[#374151]">
-                        <input type="checkbox" checked={commercial} onChange={(e) => setCommercial(e.target.checked)} />
+                        <input type="checkbox" checked={commercial} onChange={(e) => updateDraft({ commercial: e.target.checked })} />
                         Affiliate post
                       </label>
                       {commercial ? (
@@ -644,33 +1062,50 @@ export function CharacterGallery({
                           Disclosure
                           <textarea
                             value={disclosure}
-                            onChange={(e) => setDisclosure(e.target.value)}
+                            onChange={(e) => updateDraft({ disclosure: e.target.value })}
                             rows={2}
                             className="mt-1 w-full resize-y rounded-lg border border-[#E5E7EB] px-2 py-1.5 text-[12px] font-normal text-[#111827]"
                           />
                         </label>
                       ) : null}
                       <label className="flex items-center gap-2 text-[12px] text-[#374151]">
-                        <input type="checkbox" checked={approve} onChange={(e) => setApprove(e.target.checked)} />
+                        <input type="checkbox" disabled={!destinationReady || !validTime || publishBusy || captionBusy} checked={approve} onChange={(e) => setApprovedTarget(e.target.checked ? target : "")} />
                         Approve so it posts at that time
                       </label>
                       <button
                         type="button"
-                        disabled={!login || publishBusy || captionBusy || (approve && commercial && !disclosure.trim()) || (login.platform === "pinterest" && preview.kind !== "video" && login.hasToken && !boardId)}
+                        disabled={!canSubmit}
                         onClick={() => void addToPublish()}
                         className="rounded-lg bg-[#111827] px-3 py-1.5 text-[12px] font-semibold text-white disabled:opacity-40"
                       >
-                        {publishBusy ? "Saving…" : "Add to publish"}
+                        {checking ? "Checking…" : publishBusy ? "Saving…" : "Add to publish"}
                       </button>
                       <p className="text-[11px] leading-4 text-[#6B7280]">
-                        AI marks come off the copy that uploads. This library file stays. Leave When empty for a draft. The clock runs while Calendar is open, or use Publish due now.
+                        AI marks come off the copy that uploads. This library file stays. Without a schedule, this stays a draft. The clock runs while Calendar is open, or use Publish due now.
                       </p>
-                      {publishNote ? (
-                        <p className="text-[12px] text-[#111827]">
-                          {publishNote}{" "}
-                          <a className="font-semibold text-[#652DFF]" href="/distribute/queue">
+                      {result?.status === "saved" ? (
+                        <p role="status" className="text-[12px] text-[#111827]">
+                          Saved. {result.approval === "approved" ? "Approved" : "Pending"} attempt #{result.id}.
+                        </p>
+                      ) : null}
+                      {result?.status === "rejected" ? (
+                        <p role="alert" className="text-[12px] text-[#B91C1C]">{result.error}</p>
+                      ) : null}
+                      {unknown.length > 0 || result?.status === "saved" ? (
+                        <p
+                          role={unknown.length ? "alert" : "status"}
+                          className={unknown.length ? "text-[12px] text-[#B91C1C]" : "text-[12px] text-[#111827]"}
+                        >
+                          {unknown.map((entry) => (
+                            <span className="block" key={entry.id}>
+                              {entry.approval === "approved" ? "Approved" : "Pending"} attempt #{entry.id} may have been saved.
+                            </span>
+                          ))}
+                          {unknown.length ? "Check " : "Open "}
+                          <Link className="font-semibold text-[#652DFF]" href="/distribute/queue" prefetch={false}>
                             Publish
-                          </a>
+                          </Link>
+                          {unknown.length ? " before trying again." : " to review."}
                         </p>
                       ) : null}
                       {publishError ? <p className="text-[12px] text-[#B91C1C]">{publishError}</p> : null}
@@ -680,7 +1115,7 @@ export function CharacterGallery({
               </div>
             </div>
           </div>
-        </div>
+        </dialog>
       ) : null}
     </div>
   );
@@ -726,6 +1161,7 @@ function IconBtn({
     <button
       type="button"
       title={title}
+      aria-label={title}
       disabled={disabled}
       onClick={(e) => {
         e.stopPropagation();
@@ -810,6 +1246,7 @@ function buildItems(character: Character, jobs: GalleryJob[], engineNames: Recor
     const model = opts.model || job?.model;
     out.push({
       id: opts.id,
+      revision: JSON.stringify([opts.jobId, job?.id, job?.createdAt, opts.createdAt]),
       kind: "image",
       url: opts.url,
       url4k: opts.url4k || undefined,
@@ -877,6 +1314,7 @@ function buildItems(character: Character, jobs: GalleryJob[], engineNames: Recor
     if (isVideo) {
       out.push({
         id: job.id,
+        revision: job.createdAt,
         kind: "video",
         url: job.mediaUrl,
         label: "Video",
@@ -892,6 +1330,7 @@ function buildItems(character: Character, jobs: GalleryJob[], engineNames: Recor
     }
     out.push({
       id: job.id,
+      revision: job.createdAt,
       kind: "image",
       url: job.mediaUrl,
       label: job.model || "Generate",

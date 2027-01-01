@@ -120,7 +120,7 @@ export function factoryI2vPrompt(productTitle: string, pack?: Partial<ScriptPack
 /** Storyboard length, or a refusal when the chosen model cannot hold it. */
 export function factoryClipDuration(engineId: string, storyboardSec: number): { durationSec: number } | { error: string } {
   const max = engineId === "grok-imagine-video" ? 15 : 30;
-  const min = engineId === "grok-imagine-video" ? 3 : engineId === "seedance-2-5" ? 4 : 2;
+  const min = engineId === "grok-imagine-video" ? 3 : engineId === "seedance-2-5" || engineId === "muse-video-2" ? 4 : 2;
   const label = FACTORY_I2V.find((model) => model.id === engineId)?.label || "This model";
   if (!storyboardSec) return { durationSec: 8 };
   if (storyboardSec > max) return { error: `A ${storyboardSec}s scene is too long for ${label}. It stops at ${max}s.` };
@@ -595,4 +595,5 @@ export const FACTORY_I2V = [
   { id: "wan-3-0-std", label: "Wan 3.0 std" },
   { id: "seedance-2-5", label: "Seedance 2.5" },
   { id: "grok-imagine-video", label: "Grok Video" },
+  { id: "muse-video-2", label: "Muse Video 2" },
 ] as const;

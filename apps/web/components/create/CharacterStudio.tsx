@@ -3,6 +3,12 @@
 import Link from "next/link";
 import { useRouter, useSearchParams } from "next/navigation";
 import { useEffect, useMemo, useRef, useState, type ReactNode } from "react";
+import { ArrowLeft, Camera, ArrowUpRight, ChevronDown, Clapperboard, CopyPlus, Ellipsis, Film, Globe, Image as ImageIcon, Images, LockKeyhole, Pencil, ScanFace, Shirt, Sliders, ShoppingBag, SlidersHorizontal, Trash2, WandSparkles } from "lucide-react";
+import { MARKETS } from "@/lib/markets";
+import "./CharacterWorkspace.css";
+import "./CharacterCompose.css";
+import "./workspace/CharacterVideo.css";
+import "./CharacterControls.css";
 import { createPortal } from "react-dom";
 import { isMinorLook, type Character, type CharacterSlot } from "@/lib/character-types";
 import { cn } from "@/lib/cn";
@@ -14,13 +20,16 @@ import { SHOT_PRESETS, compileShotPrompt, editUsesShot, type ShotPreset } from "
 import { isProductMediaUrl } from "@/lib/media-kind";
 import { thumbSrc } from "@/lib/media-url";
 import { ProductPicker } from "@/components/create/ProductPicker";
-import { compileCharacterPrompt, looksLikeNewPhotoshoot, withAvoidList } from "@/lib/prompt-compile";
+import { MAX_PRODUCT_PHOTOS, selectProductUrls, uploadProductFiles } from "./productPhotos";
+import { compileCharacterPrompt, looksLikeNewPhotoshoot } from "@/lib/prompt-compile";
 import { quoteMotionBar } from "@/lib/cloud-rates";
 import { isWanEngine } from "@/lib/job-gpu";
 import { AffiliateCanvas } from "@/components/create/workspace/AffiliateCanvas";
+import { useSelectionTask } from "@/components/create/workspace/useSelectionTask";
 import { I2VCanvas } from "@/components/create/workspace/I2VCanvas";
 import { SoonCanvas } from "@/components/create/workspace/SoonCanvas";
 import { ReplicateCanvas } from "@/components/create/workspace/ReplicateCanvas";
+import { CloneVideoGate } from "@/components/video-analysis/CloneVideoGate";
 import { IMAGE_TOOLS, VIDEO_TOOLS, WORKSPACE_I2V_ENGINES } from "@/components/create/workspace/tools";
 import { PAID_I2V_ENGINES } from "@/lib/paid-i2v";
 import { IMAGE_ASPECTS } from "@/lib/image-aspect";
@@ -55,18 +64,60 @@ const EDIT_STILL_ENGINE_IDS = [
 ];
 type ProductFraming = "headshot" | "three_quarter" | "full";
 
-const ROSE = "#E11D48";
+type EngineStatus = { id: string; status: string };
+type ImageChoice = {
+  id: string;
+  initial?: boolean;
+  pending?: { previous: string; scope: string };
+  rejectedFor?: string;
+};
+
+// Initial settings are read-only. Don't keep posting a fallback the server
+// rejected or replaced. A manual selection or a tool change allows a new pick.
+function alignImageChoice(choice: ImageChoice, id: string, scope: string): ImageChoice {
+  if (choice.initial) return { id };
+  if (choice.rejectedFor === scope) return choice;
+  if (id !== choice.id) return { id, pending: { previous: choice.id, scope } };
+  return choice.rejectedFor ? { id } : choice;
+}
+
+function imageEngineForTool(tool: string, imageMode: string, id: string, engines: EngineStatus[]) {
+  const ready = (key: string) => engines.some((e) => e.id === key && e.status === "ready");
+  if (tool === "try-on") {
+    if (PRODUCT_TRYON_IDS.includes(id)) return id;
+    return ["muse-image-1.0", "qwen-image-2.1"].find(ready) ?? id;
+  }
+  const allowed = tool === "generate-image" && imageMode === "chat" ? GENERATE_ENGINE_IDS
+    : tool === "edit-image" ? EDIT_STILL_ENGINE_IDS : null;
+  if (!allowed || allowed.includes(id)) return id;
+  if (ready("qwen-image-2.1")) return "qwen-image-2.1";
+  return engines.find((e) => allowed.includes(e.id) && e.status === "ready")?.id ?? id;
+}
+
+function motionEngineForTool(tool: string, id: string, engines: EngineStatus[]) {
+  const allowed: readonly string[] | null = tool === "clone-video" ? PAID_I2V_ENGINES
+    : tool === "affiliate" ? WORKSPACE_I2V_ENGINES : null;
+  const ready = (key: string) => engines.some((e) => e.id === key && e.status === "ready");
+  if (!allowed || (allowed.includes(id) && (tool === "affiliate" || ready(id)))) return id;
+  return allowed.find(ready) ?? id;
+}
+
+const ACTION_COLOR = "#6035db";
 
 type Clip = GalleryJob;
 
-export function CharacterStudio({
+// Drafts and pending selections belong to a single character, across tool changes.
+export function CharacterStudio(props: Parameters<typeof StudioForCharacter>[0]) {
+  return <StudioForCharacter key={props.character.id} {...props} />;
+}
+
+function StudioForCharacter({
   character,
   clips,
   busy,
   error,
   notice,
   elapsed,
-  progress,
   onGenSlot,
   onUpscale,
   onUpscaleVideo,
@@ -134,6 +185,12 @@ export function CharacterStudio({
   const isEditWorkspace = isTryOn || isFaceSwap || isEditStill;
   const [prompt, setPrompt] = useState("");
   const [editPrompt, setEditPrompt] = useState("");
+  const [tryOnNotes, setTryOnNotes] = useState("");
+  const [swapPose, setSwapPose] = useState("");
+  // A Gallery selection also supersedes pending work if the same image is picked twice.
+  const [referenceRevision, setReferenceRevision] = useState(0);
+  const referenceKey = character.id + ":" + referenceRevision;
+  const [affiliateSlot, setAffiliateSlot] = useState<HTMLElement | null>(null);
   const [picked, setPicked] = useState<Record<string, PickedChip>>({});
   const [shotId, setShotId] = useState("");
   const [openCat, setOpenCat] = useState<string | null>(null);
@@ -152,7 +209,9 @@ export function CharacterStudio({
       via?: { id: string; name: string; canGenerate: boolean; reason: string };
     }[]
   >([]);
-  const [imageEngineId, setImageEngineId] = useState("");
+  const [imageChoice, setImageChoice] = useState<ImageChoice>({ id: "" });
+  const [engineBeforeTryOn, setEngineBeforeTryOn] = useState("");
+  const imageEngineId = imageChoice.id;
   const characterImageEngines = imageEngines.filter((e) => e.id !== "reactor");
   const generateEngines = GENERATE_ENGINE_IDS.map((id) => characterImageEngines.find((e) => e.id === id)).filter(
     (e): e is (typeof characterImageEngines)[number] => Boolean(e),
@@ -174,10 +233,23 @@ export function CharacterStudio({
   const [durationSec, setDurationSec] = useState(5);
   const [motionEngineId, setMotionEngineId] = useState("wan-3-0-std");
   const [motionEngines, setMotionEngines] = useState<{ id: string; name: string; status: string; cloud?: boolean }[]>([]);
+  const nextMotionEngine = motionEngineForTool(tool, motionEngineId, motionEngines);
+  if (nextMotionEngine !== motionEngineId) setMotionEngineId(nextMotionEngine);
   const [refImage, setRefImage] = useState(faceUrl);
   const [editMode, setEditMode] = useState("chat");
   const lastEdit = character.edits?.[0]?.url || "";
-  const [editBase, setEditBase] = useState(lastEdit || faceUrl);
+  const [stillBase, setStillBase] = useState(lastEdit || faceUrl);
+  const baseUpload = useSelectionTask(isEditStill ? editMode : null);
+  function setEditBase(url: string) {
+    if (isFaceSwap) setSwapPose(url);
+    else if (isEditStill) {
+      baseUpload.invalidate();
+      setStillBase(url);
+    }
+  }
+  function identityPlate(url: string) {
+    return url === character.identityUrl || url === character.identityUrl4k;
+  }
   const [editExtra, setEditExtra] = useState("");
   const [editExtras, setEditExtras] = useState<string[]>(["", "", ""]);
   const [editProducts, setEditProducts] = useState<string[]>([]);
@@ -188,11 +260,18 @@ export function CharacterStudio({
     three_quarter: plateUrl("three_quarter_body"),
     full: plateUrl("front"),
   };
+  if (isTryOn && !productPlates[productFraming]) {
+    const next = productPlates.full ? "full" : productPlates.three_quarter ? "three_quarter" : "headshot";
+    if (next !== productFraming) setProductFraming(next);
+  }
   const productPerson =
     productPlates[productFraming] || productPlates.full || productPlates.three_quarter || productPlates.headshot;
+  const editBase = isFaceSwap ? swapPose : isTryOn ? productPerson : stillBase;
   const [pickBase, setPickBase] = useState(true);
   const [banner, setBanner] = useState(true);
   const [imageMode, setImageMode] = useState<"chat" | "sheet" | "pose-real">("chat");
+  const acceptsReference = tool === "image-to-video" || isFaceSwap || isEditStill ||
+    (tool === "generate-image" && imageMode === "pose-real");
   const [poseRef, setPoseRef] = useState("");
   const [lookRef, setLookRef] = useState("");
   const [cloneSlot, setCloneSlot] = useState<"pose" | "look">("look");
@@ -203,9 +282,27 @@ export function CharacterStudio({
   const [replicateVariation, setReplicateVariation] = useState("");
   const [replicateDraft, setReplicateDraft] = useState(false);
   const [confirmDel, setConfirmDel] = useState("");
+  const [referencesOpen, setReferencesOpen] = useState(false);
+  const toolbar = useRef<HTMLDivElement>(null);
+  const pendingToolFocus = useRef<string | null>(null);
+  useEffect(() => {
+    // The tool picker is keyed by the route. Restore focus only after a selection in this toolbar.
+    const restore = pendingToolFocus.current === tool;
+    pendingToolFocus.current = null;
+    if (!restore || document.activeElement !== document.body) return;
+    const picker = toolbar.current?.querySelector<HTMLSelectElement>(".cw-tools > select");
+    if (picker?.offsetWidth) picker.focus();
+    else toolbar.current?.querySelector<HTMLElement>('.cw-choices [aria-current="page"], .cw-soon summary')?.focus();
+  }, [tool]);
   const [engineNames, setEngineNames] = useState<Record<string, string>>({});
   const [name, setName] = useState(character.name);
   const [markets, setMarkets] = useState<string[]>(character.markets || []);
+  const [profile, setProfile] = useState({ name: character.name, markets: character.markets });
+  if (profile.name !== character.name || profile.markets !== character.markets) {
+    setProfile({ name: character.name, markets: character.markets });
+    setName(character.name);
+    setMarkets(character.markets || []);
+  }
   const [library, setLibrary] = useState<
     { id: string; name: string; identityUrl: string | null; thumbUrl?: string | null; poseUrl?: string | null }[]
   >([]);
@@ -229,72 +326,6 @@ export function CharacterStudio({
       )
       .catch(() => undefined);
   }, []);
-
-  useEffect(() => {
-    setName(character.name);
-    setMarkets(character.markets || []);
-  }, [character.name, character.markets]);
-
-  useEffect(() => {
-    if (isTryOn) setEditMode("product");
-    if (isFaceSwap) {
-      setEditMode("face-swap");
-      setEditExtra("");
-    }
-    if (isEditStill && (editMode === "product" || editMode === "face-swap")) setEditMode("chat");
-  }, [tool]);
-
-  useEffect(() => {
-    if (isTryOn && TRYON_IDS.includes(characterImageId)) setEditMode("product");
-  }, [tool, characterImageId]);
-
-  const engineBeforeTryOn = useRef("");
-  useEffect(() => {
-    if (!isTryOn) {
-      const back = engineBeforeTryOn.current;
-      if (!back) return;
-      engineBeforeTryOn.current = "";
-      if (back !== imageEngineId) void pickImageEngine(back).catch(() => undefined);
-      return;
-    }
-    if (!engineBeforeTryOn.current && imageEngineId) {
-      engineBeforeTryOn.current = imageEngineId;
-    }
-    if (PRODUCT_TRYON_IDS.includes(imageEngineId)) return;
-    const hit =
-      characterImageEngines.find((e) => e.id === "muse-image-1.0" && e.status === "ready") ||
-      characterImageEngines.find((e) => e.id === "qwen-image-2.1" && e.status === "ready");
-    if (hit && hit.id !== imageEngineId) void pickImageEngine(hit.id).catch(() => undefined);
-  }, [tool, characterImageEngines, imageEngineId]);
-
-  useEffect(() => {
-    if (!isTryOn) return;
-    if (productPlates[productFraming]) return;
-    const next: ProductFraming = productPlates.full ? "full" : productPlates.three_quarter ? "three_quarter" : "headshot";
-    if (next !== productFraming) setProductFraming(next);
-  }, [tool, productFraming, productPlates.full, productPlates.three_quarter, productPlates.headshot]);
-
-  useEffect(() => {
-    if (!isTryOn) return;
-    if (productPerson) setEditBase(productPerson);
-  }, [tool, productPerson]);
-
-  useEffect(() => {
-    if (tool !== "clone-video") return;
-    const paidReady = (PAID_I2V_ENGINES as readonly string[]).includes(motionEngineId)
-      && motionEngines.some((e) => e.id === motionEngineId && e.status === "ready");
-    if (paidReady) return;
-    const hit = PAID_I2V_ENGINES.map((id) => motionEngines.find((e) => e.id === id && e.status === "ready")).find(Boolean);
-    if (hit) setMotionEngineId(hit.id);
-  }, [tool, motionEngines, motionEngineId]);
-
-  useEffect(() => {
-    if (tool !== "affiliate") return;
-    const ok = WORKSPACE_I2V_ENGINES as readonly string[];
-    if (ok.includes(motionEngineId)) return;
-    const hit = ok.map((id) => motionEngines.find((e) => e.id === id && e.status === "ready")).find(Boolean);
-    if (hit) setMotionEngineId(hit.id);
-  }, [tool, motionEngines, motionEngineId]);
 
   async function saveName() {
     const next = name.trim() || "Untitled character";
@@ -356,7 +387,8 @@ export function CharacterStudio({
           selected && GENERATE_ENGINE_IDS.includes(selected) && rows.some((e) => e.id === selected)
             ? selected
             : "";
-        setImageEngineId(saved || qwen21?.id || rows.find((e) => e.status === "ready")?.id || "");
+        const initialId = saved || qwen21?.id || rows.find((e) => e.status === "ready")?.id || "";
+        setImageChoice((current) => current.id ? current : { id: initialId, initial: true });
         const motion = all.filter((e) => e.kind === "motion" && (WORKSPACE_I2V_ENGINES as readonly string[]).includes(e.id));
         setMotionEngines(motion);
         const wanStd = motion.find((e) => e.id === "wan-3-0-std" && e.status === "ready");
@@ -378,42 +410,52 @@ export function CharacterStudio({
         : "Paid · need API key"
       : "Free · local 3060";
 
-  async function pickImageEngine(id: string) {
-    const prev = imageEngineId;
-    setImageEngineId(id);
+  // Keep the pre-try-on choice across tool switches. Apply the destination
+  // tool's restrictions before persisting a single new engine selection.
+  if (isTryOn && imageEngineId && !engineBeforeTryOn) setEngineBeforeTryOn(imageEngineId);
+  if (!isTryOn && engineBeforeTryOn) setEngineBeforeTryOn("");
+  const preferred = !isTryOn && engineBeforeTryOn ? engineBeforeTryOn : imageEngineId;
+  const nextImageEngine = imageEngineForTool(tool, imageMode, preferred, characterImageEngines);
+  const imageScope = tool === "generate-image" ? tool + ":" + imageMode : tool;
+  const alignedChoice = alignImageChoice(imageChoice, nextImageEngine, imageScope);
+  if (alignedChoice !== imageChoice) setImageChoice(alignedChoice);
+
+  function pickImageEngine(id: string) {
+    setImageChoice({ id, pending: { previous: imageEngineId, scope: imageScope } });
     if (TRYON_IDS.includes(id) && (isTryOn || isEditStill)) setTool("try-on");
-    const res = await fetch("/api/settings/engines", {
-      method: "POST",
-      headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({ kind: "image", id }),
-    });
-    if (!res.ok) {
-      setImageEngineId(prev);
-      return;
-    }
-    const json = (await res.json()) as {
-      engines?: typeof imageEngines;
-      selected?: { image?: string };
-    };
-    if (json.engines) setImageEngines(json.engines.filter((e) => e.kind === "image" && e.id !== "native-4k"));
-    setImageEngineId(json.selected?.image || id);
-    window.dispatchEvent(new Event("creatoros:engines"));
   }
 
   useEffect(() => {
-    const onGenerateChat = tool === "generate-image" && imageMode === "chat";
-    const allowed = onGenerateChat ? GENERATE_ENGINE_IDS : isEditStill ? EDIT_STILL_ENGINE_IDS : null;
-    if (!allowed) return;
-    const qwen21 = characterImageEngines.find((e) => e.id === "qwen-image-2.1" && e.status === "ready");
-    const lockedAway =
-      imageEngineId === "reactor" ||
-      TRYON_IDS.includes(imageEngineId) ||
-      !allowed.includes(imageEngineId);
-    if (imageEngineId === "qwen-image-2.1") return;
-    if (!lockedAway && allowed.includes(imageEngineId)) return;
-    const hit = qwen21 || characterImageEngines.find((e) => allowed.includes(e.id) && e.status === "ready");
-    if (hit) void pickImageEngine(hit.id).catch(() => undefined);
-  }, [tool, imageMode, isEditStill, imageEngineId, characterImageEngines]);
+    // Initial settings and server acknowledgements have no pending write.
+    const { id, pending } = imageChoice;
+    if (!pending) return;
+    let stale = false;
+    const settle = (next: ImageChoice) => {
+      setImageChoice((current) => current === imageChoice ? next : current);
+    };
+    const rollback = () => settle({ id: pending.previous, rejectedFor: pending.scope });
+    void fetch("/api/settings/engines", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ kind: "image", id }),
+    }).then(async (res) => {
+      if (stale) return;
+      if (!res.ok) {
+        rollback();
+        return;
+      }
+      const json = (await res.json()) as {
+        engines?: typeof imageEngines;
+        selected?: { image?: string };
+      };
+      if (stale) return;
+      if (json.engines) setImageEngines(json.engines.filter((e) => e.kind === "image" && e.id !== "native-4k"));
+      const saved = json.selected?.image || id;
+      settle(saved === id ? { id } : { id: saved, rejectedFor: pending.scope });
+      window.dispatchEvent(new Event("creatoros:engines"));
+    }).catch(() => { if (!stale) rollback(); });
+    return () => { stale = true; };
+  }, [imageChoice]);
 
   const workspaceCats = isMinorLook(character.look) ? presetCats.filter((c) => !c.nsfw) : presetCats;
   const shotPresets = isMinorLook(character.look) ? SHOT_PRESETS.filter((s) => !s.nsfw) : SHOT_PRESETS;
@@ -430,20 +472,15 @@ export function CharacterStudio({
       : imageMode === "sheet"
         ? Boolean(character.identityUrl)
         : Boolean(character.identityUrl && bodyLockUrl);
+  const needsDirection = tool === "generate-image" && imageMode === "chat"
+    && !shotPresets.some((shot) => shot.id === shotId)
+    && !workspaceCats.some((cat) => picked[cat.id]?.prompt?.trim())
+    && !compileCharacterPrompt(prompt).creative.trim();
   const canI2V = Boolean(refImage);
-  const stackPrompt = (extra: string) => {
-    const compiled = compileCharacterPrompt(extra);
-    const fragments = workspaceCats.map((c) => picked[c.id]?.prompt).filter(Boolean);
-    const presetNeg = workspaceCats.map((c) => picked[c.id]?.negative).filter(Boolean).join(", ");
-    return withAvoidList(
-      [...fragments, compiled.creative].filter(Boolean).join("\n"),
-      [compiled.negative, presetNeg].filter(Boolean).join(", "),
-    );
-  };
   const canEdit = isTryOn
-    ? Boolean((editBase || productPerson) && editProducts.length)
+    ? Boolean(productPerson && editProducts.length)
     : isFaceSwap
-      ? Boolean(character.identityUrl && editBase && editBase !== character.identityUrl)
+      ? Boolean(character.identityUrl && editBase && !identityPlate(editBase))
       : Boolean(editBase) &&
         (editMode === "chat"
           ? Boolean(editPrompt.trim()) || editExtras.some(Boolean)
@@ -454,12 +491,15 @@ export function CharacterStudio({
   function pickProductFraming(next: ProductFraming) {
     if (!productPlates[next]) return;
     setProductFraming(next);
-    setEditBase(productPlates[next]);
     setAspect(next === "full" ? "9:16" : "3:4");
   }
 
-  function setTool(id: string) {
-    router.replace(`/create/characters/${character.id}/workspace?tool=${id}`);
+  function setTool(id: string, product = params.get("product")) {
+    const query = new URLSearchParams({ tool: id });
+    const format = params.get("format");
+    if (product) query.set("product", product);
+    if (format) query.set("format", format);
+    router.replace(`/create/characters/${character.id}/workspace?${query}`);
   }
 
   function pickOption(categoryId: string, optionId: string, customText?: string) {
@@ -505,7 +545,7 @@ export function CharacterStudio({
       }
       if (imageMode === "pose-real") {
         if (!character.identityUrl || !bodyLockUrl) {
-          setPoseHint("Need FACE + BODY lock. Run Complete set first.");
+          setPoseHint("Need FACE + BODY lock. Run Image set first.");
           return;
         }
         if (!lookRef) {
@@ -525,7 +565,7 @@ export function CharacterStudio({
         return;
       }
       if (!character.identityUrl || !bodyLockUrl) {
-        setPoseHint("Need FACE + BODY lock. Run Complete set first.");
+        setPoseHint("Need FACE + BODY lock. Run Image set first.");
         return;
       }
       const shot = shotPresets.find((s) => s.id === shotId);
@@ -594,7 +634,7 @@ export function CharacterStudio({
     }
     if (isTryOn || isFaceSwap || isEditStill) {
       if (isTryOn) {
-        const person = editBase || productPerson;
+        const person = productPerson;
         if (!person || !editProducts.length) {
           setPoseHint("Pick a baseline plate and a SKU (clothes, jewelry, bag…).");
           return;
@@ -602,7 +642,7 @@ export function CharacterStudio({
         setPoseHint("");
         onEdit({
           baseUrl: person,
-          prompt: editPrompt.trim(),
+          prompt: tryOnNotes.trim(),
           mode: "product",
           extraUrl: editProducts[0],
           extraUrls: editProducts,
@@ -614,15 +654,15 @@ export function CharacterStudio({
       if (isFaceSwap) {
         const lock = character.identityUrl || "";
         if (!lock) {
-          setPoseHint("Need FACE lock. Run Complete set first.");
+          setPoseHint("Need FACE lock. Run Image set first.");
           return;
         }
-        if (!editBase || editBase === lock) {
+        if (!editBase || identityPlate(editBase)) {
           setPoseHint("Pick another character's still (pose / clothes) or upload. Not this identity plate.");
           return;
         }
         setPoseHint("");
-        onEdit({ baseUrl: editBase, prompt: editPrompt.trim(), mode: "face-swap", aspect, engineId: imageEngineId });
+        onEdit({ baseUrl: editBase, prompt: "", mode: "face-swap", aspect, engineId: imageEngineId });
         return;
       }
       if (!editBase) return;
@@ -650,7 +690,7 @@ export function CharacterStudio({
       }
       if (editMode === "retouch") {
         if (!editPrompt.trim()) {
-          setPoseHint("Type the clothes. Example: yellow bikini.");
+          setPoseHint("Describe an outfit, such as a navy linen jacket.");
           return;
         }
         setPoseHint("");
@@ -730,7 +770,6 @@ export function CharacterStudio({
   }
   stills.sort((a, b) => (b.createdAt || "").localeCompare(a.createdAt || ""));
 
-  const cloneLocal = tool === "generate-image" && imageMode === "pose-real" && !activeImage?.cloud;
   const sunburst = characterImageEngines.find((e) => e.id === "gpt-image-2.5");
   const cloudImage = sheetStill || Boolean(activeImage?.cloud);
   const needImageKey = sheetStill
@@ -738,7 +777,7 @@ export function CharacterStudio({
     : (tool === "generate-image" || isTryOn || isEditStill) && cloudImage && activeImage?.status !== "ready";
   const motionCloud =
     (tool === "image-to-video" || tool === "affiliate") &&
-    (isWanEngine(motionEngineId) || motionEngineId.startsWith("seedance") || motionEngineId.startsWith("kling") || motionEngineId === "grok-imagine-video");
+    (isWanEngine(motionEngineId) || motionEngineId.startsWith("seedance") || motionEngineId.startsWith("kling") || motionEngineId === "grok-imagine-video" || motionEngineId === "muse-video-2");
   const gpuBusy = Boolean(busy) || (!cloudImage && !motionCloud && gpu.busy);
   const wanRow = motionEngines.find((e) => e.id === motionEngineId);
   const wanMissing =
@@ -755,114 +794,131 @@ export function CharacterStudio({
     (tool === "affiliate" && !character.identityUrl && stills.length === 0) ||
     (tool === "clone-video" && (!replicateUrl.trim() || !character.identityUrl || !paidI2vReady));
 
+  const marketLabel = MARKETS.find((row) => row.id === markets[0])?.label || "Markets";
+  const updated = relativeTime(character.updatedAt);
+
   return (
-    <div className="min-h-[calc(100vh-49px)] bg-white text-[#111827]">
-      <header className="flex items-center gap-3 border-b border-[#E5E7EB] px-4 py-2.5">
-        <Link href="/create/characters" className="shrink-0 text-[15px] text-[#6B7280] hover:text-[#111827]" title="Characters">
-          ←
+    <div className="cw-workspace">
+      <header className="cw-profile">
+        <Link href="/create/characters" className="cw-back" aria-label="Back to characters" title="Characters">
+          <ArrowLeft size={18} aria-hidden />
         </Link>
-        <div className="h-10 w-10 shrink-0 overflow-hidden rounded-lg bg-[#F3F4F8]">
+        <div className="cw-avatar">
           {faceUrl ? (
             // eslint-disable-next-line @next/next/no-img-element
-            <img src={thumbSrc(faceUrl, 96, character.updatedAt)} alt="" className="h-full w-full object-cover" />
-          ) : null}
+            <img src={thumbSrc(faceUrl, 96, character.updatedAt)} alt="" />
+          ) : name.slice(0, 1).toUpperCase()}
         </div>
-        <div className="min-w-0 flex-1">
-          <div className="flex items-center gap-2">
-            <input
-              value={name}
-              onChange={(e) => setName(e.target.value)}
-              onBlur={() => void saveName()}
-              onKeyDown={(e) => {
-                if (e.key === "Enter") (e.target as HTMLInputElement).blur();
-              }}
-              className="min-w-0 max-w-[16rem] bg-transparent text-[15px] font-semibold outline-none"
-              title="Rename character"
-            />
-            <span className="shrink-0 text-[11px] text-[#9CA3AF]">{relativeTime(character.updatedAt)}</span>
-          </div>
-          <SocialRow character={character} />
-        </div>
-        <div className="flex shrink-0 items-center gap-2">
-          <label className="flex items-center gap-1.5 text-[12px] text-[#6B7280]">
-            Public
-            <button
-              type="button"
-              role="switch"
-              aria-checked={publicOn}
-              onClick={() => onTogglePublic(!publicOn)}
-              className={cn("relative h-5 w-9 rounded-full", publicOn ? "bg-[#111827]" : "bg-[#E5E7EB]")}
-            >
-              <span className={cn("absolute top-0.5 h-4 w-4 rounded-full bg-white transition", publicOn ? "left-4" : "left-0.5")} />
-            </button>
-          </label>
-          <Link className="rounded-full bg-[#652DFF] px-3 py-1 text-[12px] font-semibold text-white" href={"/create/ugc?character=" + encodeURIComponent(character.id)}>Create UGC</Link>
-          <Link
-            href={`/create/characters/${character.id}`}
-            className="rounded-full border border-[#E5E7EB] px-3 py-1 text-[12px] font-semibold"
-          >
-            Update
-          </Link>
-          <button type="button" onClick={() => setConfirmDel(confirmDel ? "" : "open")} className="text-[12px] text-[#E11D48]">
-            Delete
-          </button>
-        </div>
-      </header>
-      <div className="flex flex-wrap items-center gap-2 border-b border-[#E5E7EB] px-4 py-2">
-        <span className="text-[11px] font-semibold text-[#6B7280]">Country</span>
-        <CountryChips value={markets} onChange={(next) => void saveMarkets(next)} />
-      </div>
-      {confirmDel ? (
-        <div className="flex items-center gap-2 border-b border-[#FEE2E2] bg-[#FEF2F2] px-4 py-2 text-[12px]">
-          Type <strong>{character.name}</strong> to delete
+        <div className="cw-name">
           <input
+            value={name}
+            onChange={(e) => setName(e.target.value)}
+            onBlur={() => void saveName()}
+            onKeyDown={(e) => {
+              if (e.key === "Enter") e.currentTarget.blur();
+            }}
+            title="Rename character"
+            aria-label="Rename character"
+          />
+          <p>
+            {character.identityUrl && bodyLockUrl ? <><LockKeyhole size={12} aria-hidden /> Face &amp; body locked</>
+              : character.identityUrl ? "Face ready" : "Identity pending"}
+            <span className="cw-visibility">{publicOn ? "Public" : "Private"}</span>
+          </p>
+        </div>
+        <div className="cw-profile-actions">
+          <WorkspaceMenu
+            variant="markets"
+            label={"Character markets, " + markets.length + " selected"}
+            trigger={<><Globe size={16} aria-hidden /><span>{marketLabel}{markets.length > 1 ? " +" + (markets.length - 1) : ""}</span><ChevronDown size={14} aria-hidden /></>}
+          >
+            <strong>Character markets</strong>
+            <p>Select one or more markets. Changes save automatically.</p>
+            <CountryChips value={markets} onChange={(next) => void saveMarkets(next)} />
+          </WorkspaceMenu>
+          <Link className="cw-ugc" href={"/create/ugc?character=" + encodeURIComponent(character.id)}>Create UGC <ArrowUpRight size={14} aria-hidden /></Link>
+        </div>
+        <WorkspaceMenu variant="actions" label="Character settings" trigger={<Ellipsis size={20} aria-hidden />}>
+          <div className="cw-social">
+            <strong>{character.name}</strong>
+            {updated ? <p>Updated {updated}</p> : null}
+            <SocialRow character={character} />
+          </div>
+          <button type="button" role="switch" aria-checked={publicOn} onClick={() => onTogglePublic(!publicOn)}>
+            Public <span className="cw-toggle" />
+          </button>
+          <Link href={`/create/characters/${character.id}`}><Pencil size={15} aria-hidden /> Update</Link>
+          <button type="button" className="cw-danger" onClick={() => setConfirmDel(confirmDel ? "" : "open")} data-dismiss>
+            <Trash2 size={15} aria-hidden /> Delete character
+          </button>
+        </WorkspaceMenu>
+      </header>
+      {confirmDel ? (
+        <div className="cw-delete" role="group" aria-label="Confirm deletion">
+          <label htmlFor="cw-delete-name">Type <strong>{character.name}</strong> to delete</label>
+          <input
+            id="cw-delete-name"
             value={confirmDel === "open" ? "" : confirmDel}
             onChange={(e) => setConfirmDel(e.target.value || "open")}
-            className="rounded-md border border-[#FECACA] px-2 py-1"
           />
+          <button type="button" onClick={() => setConfirmDel("")}>Cancel</button>
           <button
             type="button"
-            className="font-semibold text-[#E11D48]"
+            className="cw-danger"
             onClick={() => {
               const typed = confirmDel === "open" ? "" : confirmDel;
               onDelete(typed);
             }}
           >
-            Confirm
+            Confirm delete
           </button>
         </div>
       ) : null}
 
-      <div className="flex min-h-[calc(100vh-220px)]">
-        <aside className="hidden w-[240px] shrink-0 border-r border-[#E5E7EB] bg-[#F3F6FB] md:block">
-          <p className="flex items-center gap-2 px-4 pt-4 text-[13px] font-semibold">
-            <span className="h-2 w-2 rounded-full bg-[#2563EB]" /> Video
-          </p>
-          <nav className="mt-2 px-2">
-            {VIDEO_TOOLS.map((t) => (
-              <SideLink key={t.id} active={tool === t.id} label={t.label} soon={!t.ready} onClick={() => setTool(t.id)} />
-            ))}
-          </nav>
-          <div className="mt-4 bg-[#FFF7ED] pb-4 pt-3">
-            <p className="px-4 text-[13px] font-semibold text-[#C2410C]">Image</p>
-            <nav className="mt-1 px-2">
-              {IMAGE_TOOLS.map((t) => (
-                <SideLink
-                  key={t.id}
-                  active={tool === t.id}
-                  label={t.label}
-                  soon={!t.ready}
-                  accent
-                  onClick={() => setTool(t.id)}
-                />
-              ))}
-            </nav>
-          </div>
+      <div className="cw-toolbar" ref={toolbar}>
+        <WorkspaceTools key={tool} tool={tool} onSelect={(id) => {
+          if (id !== tool) pendingToolFocus.current = id;
+          setTool(id);
+        }} />
+        <button type="button" className="cw-show-context" aria-expanded={referencesOpen} aria-controls="cw-references"
+          onClick={() => setReferencesOpen((open) => !open)}>
+          <Images size={16} aria-hidden /> References
+        </button>
+      </div>
+      <div className="cw-layout">
+        <aside className="cw-context" id="cw-references" aria-label="Character references" data-open={referencesOpen}>
+          <WorkspaceRail
+            name={name}
+            stamp={character.updatedAt}
+            faceUrl={faceUrl}
+            plates={productPlates}
+            productFraming={productFraming}
+            onFraming={pickProductFraming}
+            isTryOn={isTryOn}
+            isFaceSwap={isFaceSwap}
+            isEditStill={isEditStill}
+            imageMode={imageMode}
+            editBase={editBase}
+            setEditBase={setEditBase}
+            editExtras={editExtras}
+            editProducts={editProducts}
+            lookRef={lookRef}
+            picked={picked}
+            shotLabel={shotPresets.find((s) => s.id === shotId)?.label || ""}
+            lastStill={
+              character.edits?.find((e) => e.url)?.url ||
+              clips.find((c) => c.mediaUrl && !/\.(mp4|webm|mov)$/i.test(c.mediaUrl || ""))?.mediaUrl ||
+              ""
+            }
+            videoHint={
+              tool === "image-to-video" || tool === "complete-set" || tool === "affiliate" || tool === "clone-video"
+            }
+          />
         </aside>
-
-        <div className="min-w-0 flex-1">
+        <div className="cw-canvas min-w-0">
           {tool === "generate-image" ? (
             <GenerateImageCanvas
+              needsDirection={needsDirection}
               characterId={character.id}
               name={character.name}
               avatar={faceUrl}
@@ -890,12 +946,13 @@ export function CharacterStudio({
               poseRef={poseRef}
               setPoseRef={setPoseRef}
               lookRef={lookRef}
+              referenceKey={referenceKey}
               setLookRef={setLookRef}
               poseHint={poseHint}
               skipRevamp={cloudImage && imageMode !== "chat"}
               onGenerate={generate}
               onEnterClone={() => {
-                void pickImageEngine("muse-image-1.0");
+                pickImageEngine("muse-image-1.0");
               }}
               cloneNote={cloneNote}
               setCloneNote={setCloneNote}
@@ -910,10 +967,14 @@ export function CharacterStudio({
               setCloneSlot={setCloneSlot}
               clonePose={clonePose}
               setClonePose={setClonePose}
+              hasFaceLock={Boolean(character.identityUrl)}
+              threeQuarterUrl={productPlates.three_quarter}
               bodyLockUrl={bodyLockUrl}
             />
           ) : tool === "affiliate" ? (
             <AffiliateCanvas
+              actionSlot={affiliateSlot}
+              onProductChange={(id) => setTool("affiliate", id)}
               name={character.name}
               characterId={character.id}
               identity={character.identityUrl}
@@ -931,35 +992,44 @@ export function CharacterStudio({
               onMotion={(opts) => onMotion({ ...opts, engineId: opts.engineId || motionEngineId })}
             />
           ) : tool === "complete-set" ? (
-            <div className="p-6">
-              <p className="text-[11px] font-semibold tracking-[0.16em] text-[#9CA3AF]">VIDEO · COMPLETE SET</p>
-              <h2 className="mt-1 text-lg font-black">Headshot · 3/4 body · Full body</h2>
-              <p className="mt-2 max-w-xl text-[13px] leading-relaxed text-[#4B5563]">
-                Three 5s Wan 3.0 Prime clips from the locked stills. Missing stills generate first with GPT Image 2.5
-                Sunburst (hands + feet on body shots). Identity stays this character.
-              </p>
-              <ul className="mt-4 grid max-w-lg gap-2 text-[13px]">
-                {["Headshot — blink / breath", "3/4 body — hands visible", "Full body — feet planted"].map((t) => (
-                  <li key={t} className="rounded-xl border border-[#E5E7EB] bg-white px-3 py-2">
-                    {t}
+            <section className="cw-edit">
+              <h2>Video set</h2>
+              <p>Three 5-second clips with Wan 3.0 Prime. Missing photos are created first with GPT Image 2.5 Sunburst and may cost extra.</p>
+              <ul className="cw-set-grid">
+                {([
+                  ["Headshot", "Blink and breathe", plateUrl("headshot")],
+                  ["3/4 body", "Hands visible", plateUrl("three_quarter_body")],
+                  ["Full body", "Feet planted", plateUrl("front")],
+                ] as const).map(([label, motion, src]) => (
+                  <li key={label}>
+                    {src ? (
+                      // eslint-disable-next-line @next/next/no-img-element
+                      <img src={thumbSrc(src, 320, character.updatedAt)} alt={label} />
+                    ) : <div className="cw-missing">Photo needed</div>}
+                    <strong>{label}</strong>
+                    <span>{motion}</span>
                   </li>
                 ))}
               </ul>
-            </div>
+            </section>
           ) : tool === "clone-video" ? (
-            <ReplicateCanvas
-              url={replicateUrl}
-              setUrl={setReplicateUrl}
-              variation={replicateVariation}
-              setVariation={setReplicateVariation}
-              draftOnly={replicateDraft}
-              setDraftOnly={setReplicateDraft}
-              engineId={motionEngineId}
-              setEngineId={setMotionEngineId}
-              engines={motionEngines}
+            <CloneVideoGate
+              name={character.name}
+              fallback={<ReplicateCanvas
+                url={replicateUrl}
+                setUrl={setReplicateUrl}
+                variation={replicateVariation}
+                setVariation={setReplicateVariation}
+                draftOnly={replicateDraft}
+                setDraftOnly={setReplicateDraft}
+                engineId={motionEngineId}
+                setEngineId={setMotionEngineId}
+                engines={motionEngines}
+              />}
             />
           ) : tool === "image-to-video" ? (
             <I2VCanvas
+              key={referenceKey}
               name={character.name}
               refImage={refImage}
               setRefImage={setRefImage}
@@ -975,6 +1045,7 @@ export function CharacterStudio({
             />
           ) : isEditWorkspace ? (
             <EditImageCanvas
+              key={isFaceSwap ? referenceKey : character.id}
               surface={isTryOn ? "try-on" : isFaceSwap ? "face-swap" : "edit"}
               name={character.name}
               identity={isTryOn ? productPerson || character.identityUrl : faceUrl || character.identityUrl}
@@ -983,6 +1054,7 @@ export function CharacterStudio({
               setMode={setEditMode}
               base={editBase}
               setBase={setEditBase}
+              beginBaseUpload={baseUpload.begin}
               extra={editExtra}
               setExtra={setEditExtra}
               extras={editExtras}
@@ -995,11 +1067,11 @@ export function CharacterStudio({
               stamp={character.updatedAt}
               pickBase={pickBase}
               setPickBase={setPickBase}
-              prompt={editPrompt}
-              setPrompt={setEditPrompt}
+              prompt={isTryOn ? tryOnNotes : editPrompt}
+              setPrompt={isTryOn ? setTryOnNotes : setEditPrompt}
               tryOnEngines={editProductEngines}
               tryOnEngineId={characterImageId}
-              onTryOnEngine={(id) => void pickImageEngine(id).catch((err) => console.error(err))}
+              onTryOnEngine={pickImageEngine}
               picked={picked}
               openCat={openCat}
               customDraft={customDraft}
@@ -1015,13 +1087,15 @@ export function CharacterStudio({
             <SoonCanvas tool={tool} />
           )}
 
-          <div className="sticky bottom-0 border-t border-[#E5E7EB] bg-white/95 backdrop-blur-sm">
+          {/* Recreate the sticky toolbar on tool changes so Safari repaints its controls. */}
+          <div key={tool} className="cw-output" role="group" aria-label="Output settings">
+            {tool === "affiliate" ? <aside ref={setAffiliateSlot} /> : null}
             <div className="flex flex-wrap items-center gap-x-3 gap-y-2 px-4 py-2.5 text-[12px]">
             {tool === "generate-image" ? (
               <>
                 <span className="mr-auto text-[11px] font-semibold tracking-wide text-[#6B7280]">
                   {imageMode === "sheet"
-                    ? "Complete set · Headshot · 3/4 · Full"
+                    ? "Image set · Headshot · 3/4 · Full"
                     : imageMode === "pose-real"
                       ? "Clone · Muse"
                       : activeImage?.cloud
@@ -1036,7 +1110,7 @@ export function CharacterStudio({
                 <BarSelect
                   label="Model"
                   value={characterImageId}
-                  onChange={(id) => void pickImageEngine(id).catch((err) => console.error(err))}
+                  onChange={pickImageEngine}
                   title={activeImage?.nativeSize ? `Native ${activeImage.nativeSize}` : undefined}
                 >
                     <optgroup label="GPU">
@@ -1087,7 +1161,7 @@ export function CharacterStudio({
                   <BarSelect
                     label="Model"
                     value={characterImageId}
-                    onChange={(id) => void pickImageEngine(id).catch((err) => console.error(err))}
+                    onChange={pickImageEngine}
                     title={activeImage?.nativeSize ? `Native ${activeImage.nativeSize}` : undefined}
                   >
                       <optgroup label="GPU">
@@ -1116,7 +1190,7 @@ export function CharacterStudio({
                   <BarSelect
                     label="Model"
                     value={PRODUCT_TRYON_IDS.includes(characterImageId) ? characterImageId : "muse-image-1.0"}
-                    onChange={(id) => void pickImageEngine(id).catch((err) => console.error(err))}
+                    onChange={pickImageEngine}
                     title={activeImage?.nativeSize ? `Native ${activeImage.nativeSize}` : undefined}
                   >
                     <optgroup label="GPU">
@@ -1147,22 +1221,24 @@ export function CharacterStudio({
             ) : tool === "image-to-video" ? (
               <>
                 <span className="mr-auto font-semibold text-[#111827]">{quoteMotionBar(motionEngineId, durationSec)}</span>
-                <label className="flex items-center gap-1">
+                <label className="cw-motion-model">
                   Model
-                  <select
-                    value={motionEngineId}
-                    onChange={(e) => setMotionEngineId(e.target.value)}
-                    className="max-w-[14rem] rounded-md border border-[#E5E7EB] px-1 py-1"
-                  >
-                    {motionEngines.map((e) => (
-                      <option key={e.id} value={e.id} disabled={e.status !== "ready"}>
-                        {e.name}
-                        {e.status !== "ready" ? " · need key" : e.cloud ? " · Paid" : " · GPU"}
-                      </option>
-                    ))}
-                  </select>
+                  <span className="cw-motion-choice">
+                    <select
+                      value={motionEngineId}
+                      onChange={(e) => setMotionEngineId(e.target.value)}
+                    >
+                      {motionEngines.map((e) => (
+                        <option key={e.id} value={e.id} disabled={e.status !== "ready"}>
+                          {motionModelLabel(e)}
+                        </option>
+                      ))}
+                    </select>
+                    <span aria-hidden="true">{wanRow ? motionModelLabel(wanRow) : "No model selected"}</span>
+                    <ChevronDown aria-hidden size={15} />
+                  </span>
                 </label>
-                <label className="flex items-center gap-1">
+                <label className="cw-motion-duration">
                   Duration
                   <select value={durationSec} onChange={(e) => setDurationSec(Number(e.target.value))} className="rounded-md border border-[#E5E7EB] px-1 py-1">
                     {[5, 8, 10, 15].map((n) => (
@@ -1230,16 +1306,24 @@ export function CharacterStudio({
               disabled={needImageKey || wanMissing ? false : disabled}
               title={
                 tool === "generate-image" && imageMode !== "sheet" && !bodyLockUrl
-                  ? "Need FACE + BODY lock. Open Complete set, then Generate."
+                  ? "Need FACE + BODY lock. Open Image set, then Generate set."
                   : undefined
               }
-              onClick={() => (needImageKey || wanMissing ? router.push("/system/settings") : generate())}
-              className="h-8 shrink-0 rounded-full px-4 text-[13px] font-semibold disabled:opacity-40"
+              onClick={(event) => {
+                if (needImageKey || wanMissing) return router.push("/system/settings");
+                if (needsDirection) {
+                  const field = event.currentTarget.closest(".cw-canvas")?.querySelector<HTMLTextAreaElement>(".cw-compose-input textarea");
+                  field?.scrollIntoView({ block: "center" });
+                  field?.focus({ preventScroll: true });
+                }
+                generate();
+              }}
+              className="cw-run"
               style={
                 gpuBusy
                   ? { background: "#F3F4F8", color: "#6B7280" }
                   : !needImageKey && !wanMissing && !disabled
-                    ? { background: ROSE, color: "#fff" }
+                    ? { background: ACTION_COLOR, color: "#fff" }
                     : { background: "#E5E7EB", color: "#111827" }
               }
             >
@@ -1261,11 +1345,15 @@ export function CharacterStudio({
                           ? "Apply edit"
                         : tool === "affiliate"
                           ? "Generate clip"
-                        : "Generate"}
+                          : tool === "generate-image"
+                            ? imageMode === "sheet" ? "Generate set" : imageMode === "pose-real" ? "Clone image" : "Generate image"
+                            : tool === "complete-set" ? "Generate video set"
+                            : tool === "image-to-video" ? "Generate video"
+                            : "Generate"}
             </button>
             </div>
           {(poseHint || error || notice) ? (
-            <p className="border-t border-[#F3F4F8] px-4 py-1.5 text-[11px] leading-snug text-[#6B7280]">
+            <p role="status" className="border-t border-[#F3F4F8] px-4 py-1.5 text-[12px] leading-snug text-[#6B7280]">
               {error ? <span className="font-semibold text-[#E11D48]">{error}</span> : null}
               {!error && poseHint ? <span className="font-semibold text-[#E11D48]">{poseHint}</span> : null}
               {!error && !poseHint && notice ? notice : null}
@@ -1299,40 +1387,19 @@ export function CharacterStudio({
                   : "image"
               }
               sharedInspiration={sharedInspiration}
-              onUseAsReference={(item) => {
-                if (item.kind !== "image") return;
-                const url = item.url;
-                if (tool === "image-to-video") {
-                  setRefImage(url);
+              onUseAsReference={!acceptsReference ? undefined : (item, url) => {
+                if (item.kind !== "image" || !url) return;
+                const pose = isFaceSwap || (tool === "generate-image" && cloneSlot === "pose");
+                if (pose && (item.id === "identity" || item.slot === "identity" || identityPlate(item.url) || identityPlate(url))) {
+                  setPoseHint("Pose can't be this identity plate. Pick another still.");
                   return;
                 }
-                if (isTryOn) return;
-                if (isFaceSwap) {
-                    if (url === character.identityUrl) {
-                      setPoseHint("Pose can't be this identity plate. Pick another still.");
-                      return;
-                    }
-                    setEditBase(url);
-                    return;
-                  }
-                if (isEditStill) {
-                  setEditBase(url);
-                  return;
-                }
-                if (tool === "generate-image" && imageMode === "pose-real") {
-                  if (cloneSlot === "look") {
-                    setLookRef(url);
-                    return;
-                  }
-                  if (url === character.identityUrl) {
-                    setPoseHint("Pose can't be the identity plate. Pick another still.");
-                    return;
-                  }
-                  setPoseRef(url);
-                  setPoseHint("");
-                  return;
-                }
-                if (tool !== "generate-image") setTool("generate-image");
+                if (!isEditStill) setReferenceRevision((n) => n + 1);
+                if (pose) setPoseHint("");
+                if (tool === "image-to-video") setRefImage(url);
+                else if (isFaceSwap || isEditStill) setEditBase(url);
+                else if (cloneSlot === "look") setLookRef(url);
+                else setPoseRef(url);
               }}
               referenceLabel={
                 tool === "image-to-video" ? "Add" : tool === "generate-image" && imageMode === "pose-real" ? (cloneSlot === "look" ? "Look" : "Pose") : "Use as ref"
@@ -1341,35 +1408,6 @@ export function CharacterStudio({
             />
           ) : null}
         </div>
-        <aside className="hidden w-[272px] shrink-0 flex-col border-l border-[#E5E7EB] bg-[#FAFBFF] xl:flex">
-          <WorkspaceRail
-            name={name}
-            stamp={character.updatedAt}
-            faceUrl={faceUrl}
-            plates={productPlates}
-            productFraming={productFraming}
-            onFraming={pickProductFraming}
-            isTryOn={isTryOn}
-            isFaceSwap={isFaceSwap}
-            isEditStill={isEditStill}
-            imageMode={imageMode}
-            editBase={editBase}
-            setEditBase={setEditBase}
-            editExtras={editExtras}
-            editProducts={editProducts}
-            lookRef={lookRef}
-            picked={picked}
-            shotLabel={shotPresets.find((s) => s.id === shotId)?.label || ""}
-            lastStill={
-              character.edits?.find((e) => e.url)?.url ||
-              clips.find((c) => c.mediaUrl && !/\.(mp4|webm|mov)$/i.test(c.mediaUrl || ""))?.mediaUrl ||
-              ""
-            }
-            videoHint={
-              tool === "image-to-video" || tool === "complete-set" || tool === "affiliate" || tool === "clone-video"
-            }
-          />
-        </aside>
       </div>
     </div>
   );
@@ -1392,18 +1430,18 @@ function RailThumb({
 }) {
   const inner = url ? (
     // eslint-disable-next-line @next/next/no-img-element
-    <img src={thumbSrc(url, 160, stamp)} alt="" className="h-full w-full object-cover" />
+    <img src={thumbSrc(url, 160, stamp)} alt={label} className="h-full w-full object-contain" />
   ) : (
     <span className="grid h-full place-items-center px-0.5 text-center text-[8px] leading-tight text-[#9CA3AF]">{empty || "—"}</span>
   );
   const cls = cn(
     "overflow-hidden rounded-lg border bg-[#F3F4F6]",
-    on ? "border-[#E11D48] ring-2 ring-[#E11D48]/30" : "border-[#E5E7EB]",
+    on ? "border-[#6742e8] ring-2 ring-[#6742e8]/25" : "border-[#E5E7EB]",
     !url && "bg-[#F9FAFB]",
   );
   if (onClick) {
     return (
-      <button type="button" title={label} onClick={onClick} disabled={!url} className={cn(cls, "w-full")}>
+      <button type="button" title={label} aria-pressed={on} onClick={onClick} disabled={!url} className={cn(cls, "w-full")}>
         <div className="aspect-[3/4]">{inner}</div>
       </button>
     );
@@ -1469,9 +1507,9 @@ function WorkspaceRail({
         ? "Edit base"
         : `@${name}`;
   const locks: { id: ProductFraming; label: string; url: string }[] = [
-    { id: "headshot", label: "Face", url: plates.headshot },
-    { id: "three_quarter", label: "3/4", url: plates.three_quarter },
-    { id: "full", label: "Full", url: plates.full },
+    { id: "headshot", label: "Headshot", url: plates.headshot },
+    { id: "three_quarter", label: "3/4 body", url: plates.three_quarter },
+    { id: "full", label: "Full body", url: plates.full },
   ];
   const stack = Object.values(picked)
     .map((p) => p.label)
@@ -1486,17 +1524,6 @@ function WorkspaceRail({
         : [];
   const platesPick = isTryOn || isEditStill;
   const showBase = isTryOn || isFaceSwap || isEditStill;
-  const modeLine = isTryOn
-    ? "Try-on"
-    : isFaceSwap
-      ? "Face swap"
-      : isEditStill
-        ? "Edit still"
-        : imageMode === "sheet"
-          ? "Complete set"
-          : imageMode === "pose-real"
-            ? "Clone"
-            : "Generate";
   const takeTitle = isTryOn
     ? `${baseLabel} · ${editProducts.length} product${editProducts.length === 1 ? "" : "s"}`
     : isFaceSwap
@@ -1518,38 +1545,15 @@ function WorkspaceRail({
               : stack.length
                 ? stack.slice(0, 3).join(" · ")
                 : "No shot selected";
-  const takeHint = shotLabel
-    ? "The shot is the prompt."
-    : stack.length
-      ? "Preset chips."
-      : isTryOn
-        ? "The product goes on the plate you pick."
-        : platesPick
-          ? "Tap a plate to use it."
-          : videoHint
-            ? "Clip stays 9:16."
-            : "Uses the face and full-body plates.";
+  const showTake = !videoHint && (showBase || imageMode !== "chat" || Boolean(shotLabel || stack.length));
 
   return (
-    <div className="flex min-h-0 flex-1 flex-col gap-4 overflow-y-auto p-3">
-      <div className="flex items-center gap-2.5">
-        <div className="h-10 w-10 shrink-0 overflow-hidden rounded-full border border-[#E5E7EB] bg-white">
-          {faceUrl ? (
-            // eslint-disable-next-line @next/next/no-img-element
-            <img src={thumbSrc(faceUrl, 80, stamp)} alt="" className="h-full w-full object-cover object-top" />
-          ) : null}
-        </div>
-        <div className="min-w-0">
-          <p className="truncate text-[13px] font-semibold text-[#111827]">@{name}</p>
-          <p className="truncate text-[11px] text-[#6B7280]">{modeLine}</p>
-        </div>
-      </div>
-
+    <div className="cw-rail">
       {showBase ? (
         <div className="overflow-hidden rounded-xl border border-[#E5E7EB] bg-white">
           {baseSrc ? (
             // eslint-disable-next-line @next/next/no-img-element
-            <img src={thumbSrc(baseSrc, 320, stamp)} alt="" className="max-h-[200px] w-full bg-[#F3F4F6] object-contain" />
+            <img src={thumbSrc(baseSrc, 320, stamp)} alt={baseLabel} className="cw-base" />
           ) : (
             <div className="grid h-[120px] place-items-center px-3 text-center text-[12px] text-[#6B7280]">
               {isFaceSwap ? "Pick a pose still" : "Pick a still to edit"}
@@ -1561,8 +1565,9 @@ function WorkspaceRail({
 
       <div>
         <div className="mb-2 flex items-baseline justify-between gap-2">
-          <p className="text-[12px] font-semibold text-[#111827]">Plates</p>
-          <p className="text-[11px] text-[#9CA3AF]">{platesPick ? "Tap to use" : "Locked"}</p>
+          <h2>Identity references</h2>
+          {platesPick ? <span className="cw-subtle">Select to use</span>
+            : faceUrl && plates.full ? <LockKeyhole aria-label="Locked" size={14} className="cw-subtle" /> : null}
         </div>
         <div className="grid grid-cols-3 gap-2">
           {locks.map((p) => {
@@ -1591,21 +1596,22 @@ function WorkspaceRail({
         </div>
       </div>
 
-      <div className="rounded-xl border border-[#E5E7EB] bg-white px-2.5 py-2">
-        <p className="text-[11px] font-semibold text-[#9CA3AF]">This take</p>
-        <p className="mt-0.5 text-[13px] font-semibold leading-snug text-[#111827]">{takeTitle}</p>
-        <p className="mt-0.5 text-[11px] leading-snug text-[#6B7280]">{takeHint}</p>
-        {takeThumbs.length ? (
-          <div className="mt-2 grid grid-cols-4 gap-1">
-            {takeThumbs.slice(0, 8).map((url) => (
-              <RailThumb key={url} url={url} stamp={stamp} label="Reference" />
-            ))}
-          </div>
-        ) : null}
-      </div>
+      {showTake ? (
+        <section className="cw-take">
+          <h2>Current selection</h2>
+          <p>{takeTitle}</p>
+          {takeThumbs.length ? (
+            <div className="mt-2 grid grid-cols-4 gap-1">
+              {takeThumbs.slice(0, 8).map((url) => (
+                <RailThumb key={url} url={url} stamp={stamp} label="Reference" />
+              ))}
+            </div>
+          ) : null}
+        </section>
+      ) : null}
 
-      <div>
-        <p className="text-[12px] font-semibold text-[#111827]">Last result</p>
+      <div className="cw-result">
+        <h2>Last image</h2>
         {lastStill ? (
           isEditStill ? (
             <button
@@ -1615,7 +1621,7 @@ function WorkspaceRail({
               title="Use as edit base"
             >
               {/* eslint-disable-next-line @next/next/no-img-element */}
-              <img src={thumbSrc(lastStill, 320, stamp)} alt="" className="max-h-[240px] w-full object-contain" />
+              <img src={thumbSrc(lastStill, 320, stamp)} alt="Use last image as edit base" className="cw-preview" />
             </button>
           ) : (
             <a
@@ -1626,11 +1632,11 @@ function WorkspaceRail({
               title="Open the latest still"
             >
               {/* eslint-disable-next-line @next/next/no-img-element */}
-              <img src={thumbSrc(lastStill, 320, stamp)} alt="" className="max-h-[240px] w-full object-contain" />
+              <img src={thumbSrc(lastStill, 320, stamp)} alt="Open last image in a new tab" className="cw-preview" />
             </a>
           )
         ) : (
-          <p className="mt-1 text-[12px] text-[#6B7280]">Nothing yet.</p>
+          <p className="mt-1 text-[12px] text-[#6B7280]">No saved image yet.</p>
         )}
       </div>
     </div>
@@ -1703,33 +1709,114 @@ function AspectField({ value, onChange }: { value: string; onChange: (v: string)
   );
 }
 
-function SideLink({
-  active,
-  label,
-  soon,
-  accent,
-  onClick,
-}: {
-  active: boolean;
+function WorkspaceMenu({ variant, label, trigger, children }: {
+  variant: "markets" | "actions" | "soon";
   label: string;
-  soon: boolean;
-  accent?: boolean;
-  onClick: () => void;
+  trigger: ReactNode;
+  children: ReactNode;
 }) {
+  const details = useRef<HTMLDetailsElement>(null);
+  useEffect(() => {
+    const closeOutside = (event: Event) => {
+      const el = details.current;
+      if (el?.open && event.target instanceof Node && !el.contains(event.target)) el.open = false;
+    };
+    document.addEventListener("pointerdown", closeOutside);
+    document.addEventListener("focusin", closeOutside);
+    return () => {
+      document.removeEventListener("pointerdown", closeOutside);
+      document.removeEventListener("focusin", closeOutside);
+    };
+  }, []);
+  function dismiss() {
+    const el = details.current;
+    if (!el) return;
+    el.open = false;
+    el.querySelector("summary")?.focus();
+  }
   return (
-    <button
-      type="button"
-      onClick={onClick}
-      className={cn(
-        "mb-0.5 flex w-full items-center justify-between rounded-lg px-3 py-1.5 text-left text-[13px]",
-        active && accent && "bg-white font-semibold text-[#EA580C] ring-1 ring-[#FED7AA]",
-        active && !accent && "bg-white font-semibold text-[#2563EB] ring-1 ring-[#BFDBFE]",
-        !active && "text-[#374151] hover:bg-white/70",
-      )}
+    <details className={"cw-menu cw-" + variant} ref={details}
+      onKeyDown={(e) => {
+        if (e.key === "Escape" && details.current?.open) {
+          e.stopPropagation();
+          dismiss();
+        }
+      }}
+      onClick={(e) => {
+        if (e.target instanceof Element && e.target.closest("[data-dismiss]")) dismiss();
+      }}
     >
-      {label}
-      {soon ? <span className="text-[10px] font-semibold text-[#9CA3AF]">Soon</span> : null}
-    </button>
+      <summary aria-label={label} title={label}>{trigger}</summary>
+      <div className="cw-pop">{children}</div>
+    </details>
+  );
+}
+
+const toolIcons = {
+  "generate-image": WandSparkles,
+  "try-on": Shirt,
+  "face-swap": ScanFace,
+  "edit-image": SlidersHorizontal,
+  affiliate: ShoppingBag,
+  "image-to-video": Clapperboard,
+  "complete-set": Film,
+  "clone-video": CopyPlus,
+};
+
+function motionModelLabel(model: { name: string; status: string; cloud?: boolean }) {
+  return model.name + (model.status !== "ready" ? " · need key" : model.cloud ? " · Paid" : " · GPU");
+}
+
+function workspaceToolLabel(entry: { id: string; label: string }) {
+  if (entry.id === "clone-video") return "Clone video";
+  return entry.id === "complete-set" ? "Video set" : entry.label;
+}
+
+function WorkspaceTools({ tool, onSelect }: { tool: string; onSelect: (id: string) => void }) {
+  const [video, setVideo] = useState(() => VIDEO_TOOLS.some((entry) => entry.id === tool));
+  const active = [...IMAGE_TOOLS, ...VIDEO_TOOLS].find((entry) => entry.id === tool);
+  const family = video ? VIDEO_TOOLS : IMAGE_TOOLS;
+  const soon = VIDEO_TOOLS.filter((entry) => !entry.ready);
+  return (
+    <nav className="cw-tools" aria-label="Character tools">
+      <select aria-label="Choose a character tool" value={tool} onChange={(e) => onSelect(e.target.value)}>
+        {!active ? <option value={tool}>Choose tool</option> : null}
+        <optgroup label="Image">
+          {IMAGE_TOOLS.map((entry) => <option key={entry.id} value={entry.id}>{workspaceToolLabel(entry)}</option>)}
+        </optgroup>
+        <optgroup label="Video">
+          {VIDEO_TOOLS.filter((entry) => entry.ready).map((entry) => <option key={entry.id} value={entry.id}>{workspaceToolLabel(entry)}</option>)}
+        </optgroup>
+        <optgroup label="Coming soon">
+          {soon.map((entry) => <option key={entry.id} value={entry.id}>{workspaceToolLabel(entry)} · Soon</option>)}
+        </optgroup>
+      </select>
+      <div className="cw-family" role="group" aria-label="Browse tools">
+        <button type="button" onClick={() => setVideo(false)} aria-pressed={!video}><ImageIcon aria-hidden size={15} /> Image</button>
+        <button type="button" onClick={() => setVideo(true)} aria-pressed={video}><Clapperboard aria-hidden size={15} /> Video</button>
+      </div>
+      <div className="cw-choices">
+        {family.map((entry) => {
+          if (!entry.ready) return null;
+          const Icon = toolIcons[entry.id as keyof typeof toolIcons];
+          return (
+            <button key={entry.id} type="button" aria-current={tool === entry.id ? "page" : undefined} onClick={() => onSelect(entry.id)}>
+              {Icon ? <Icon size={16} aria-hidden /> : null}
+              {workspaceToolLabel(entry)}
+            </button>
+          );
+        })}
+      </div>
+      <WorkspaceMenu variant="soon" label="More video tools, coming soon"
+        trigger={<>{active && !active.ready ? active.label : "More"} <ChevronDown size={14} aria-hidden /></>}>
+        <strong>Coming soon</strong>
+        {soon.map((entry) => (
+          <button key={entry.id} type="button" aria-current={entry.id === tool ? "page" : undefined} data-dismiss onClick={() => onSelect(entry.id)}>
+            {workspaceToolLabel(entry)}
+          </button>
+        ))}
+      </WorkspaceMenu>
+    </nav>
   );
 }
 
@@ -1751,19 +1838,34 @@ function PoseRefDrop({
   onFocusSlot?: () => void;
 }) {
   const inputRef = useRef<HTMLInputElement>(null);
-  const [busy, setBusy] = useState(false);
+  const upload = useSelectionTask(value);
+  const [pending, setPending] = useState<{ value: string } | null>(null);
+  const [failure, setFailure] = useState<string | null>(null);
+  const busy = pending?.value === value;
+  function choose(url: string) {
+    upload.invalidate();
+    setPending(null);
+    setFailure(null);
+    onChange(url);
+  }
   async function send(file: File) {
-    setBusy(true);
+    const owns = upload.begin();
+    setPending({ value });
+    setFailure(null);
     try {
       const form = new FormData();
       form.append("file", file);
       form.append("kind", "character");
       const res = await fetch("/api/media/upload", { method: "POST", body: form });
+      if (!owns()) return;
       const json = await res.json();
-      if (!res.ok) throw new Error(json.error || "upload failed");
-      onChange(json.mediaUrl);
+      if (!owns()) return;
+      if (!res.ok || !json.mediaUrl) throw new Error("Upload failed");
+      choose(json.mediaUrl);
+    } catch {
+      if (owns()) setFailure(value);
     } finally {
-      setBusy(false);
+      if (owns()) setPending(null);
     }
   }
   return (
@@ -1806,13 +1908,14 @@ function PoseRefDrop({
             className="ml-auto text-[11px] font-semibold text-[#9CA3AF]"
             onClick={(e) => {
               e.stopPropagation();
-              onChange("");
+              choose("");
             }}
           >
             ×
           </span>
         ) : null}
       </button>
+      {failure === value ? <p role="alert">Upload failed. Please try again.</p> : null}
       {library?.length ? (
         <div className="mt-2 flex gap-1 overflow-x-auto pb-1">
           {library.slice(0, 24).map((s, i) => (
@@ -1822,7 +1925,7 @@ function PoseRefDrop({
               title={s.label}
               onClick={() => {
                 onFocusSlot?.();
-                onChange(s.url);
+                choose(s.url);
               }}
               className={cn(
                 "h-12 w-9 shrink-0 overflow-hidden rounded-md border",
@@ -1889,6 +1992,7 @@ function PresetOptionRow({
       <button
         type="button"
         onClick={onPick}
+        aria-pressed={on}
         className={cn("flex w-full items-center gap-2 rounded-lg px-2 py-1.5 text-left", on ? "bg-[#111827] text-white" : "hover:bg-[#F3F4F8]")}
       >
         {showThumb ? (
@@ -1920,7 +2024,7 @@ function PresetOptionRow({
                 <img src={thumbSrc(preview, 480)} alt="" className="aspect-[3/4] w-full object-cover" />
               ) : (
                 <div className="aspect-[3/4] w-full bg-[#F3F4F8] p-3 text-[12px] leading-snug text-[#4B5563]">
-                  Belum ada contoh fotonya.
+                  No preview available.
                 </div>
               )}
               <div className="space-y-1 p-2 text-[11px] leading-snug">
@@ -1928,7 +2032,7 @@ function PresetOptionRow({
                 <p className="text-[#4B5563]">{presetBlurb(opt.prompt, 160)}</p>
                 {negative ? (
                   <p className="text-[#6B7280]">
-                    <span className="font-semibold">Hindari · </span>
+                    <span className="font-semibold">Avoid · </span>
                     {presetBlurb(negative, 96)}
                   </p>
                 ) : null}
@@ -1947,7 +2051,7 @@ function shotGlance(text: string) {
 }
 
 function descriptionWithShot(prev: string, text: string, previous: string[]) {
-  let cur = prev.trim();
+  const cur = prev.trim();
   const next = text.trim();
   for (const block of previous) {
     if (!block || block === next) continue;
@@ -1977,8 +2081,19 @@ function ShotPicker({
   hair: string;
   stills: { url: string; prompt?: string; shotId?: string }[];
 }) {
-  const [shown, setShown] = useState(true);
+  const [shown, setShown] = useState(false);
   const [popId, setPopId] = useState("");
+  const dialogRef = useRef<HTMLDialogElement>(null);
+  useEffect(() => {
+    const dialog = dialogRef.current;
+    if (!dialog || !popId) return;
+    const trigger = document.activeElement;
+    dialog.showModal();
+    return () => {
+      dialog.close();
+      if (trigger instanceof HTMLElement && trigger.isConnected) trigger.focus({ preventScroll: true });
+    };
+  }, [popId]);
   const [hoverId, setHoverId] = useState("");
   const [hoverBox, setHoverBox] = useState<{ top: number; left: number } | null>(null);
   const shot = shots.find((s) => s.id === popId);
@@ -2018,22 +2133,15 @@ function ShotPicker({
       ]
     : [];
   return (
-    <div className="min-w-0 rounded-xl border border-[#E5E7EB] bg-white p-3">
-      <div className="flex items-center justify-between gap-2">
-        <p className="min-w-0 truncate text-[12px] font-semibold">
-          Shots
-          {!shown && selected ? <span className="font-normal text-[#6B7280]"> · {selected.label}</span> : null}
-        </p>
-        <button
-          type="button"
-          className="shrink-0 rounded-md px-1.5 py-1 text-[11px] font-semibold text-[#374151] hover:bg-[#F3F4F8]"
-          onClick={() => setShown((v) => !v)}
-        >
-          {shown ? "Hide" : "Show"}
-        </button>
-      </div>
+    <div className="cw-compose-panel">
+      <button type="button" className="cw-compose-disclosure" aria-expanded={shown} onClick={() => setShown((v) => !v)}>
+        <Camera size={19} aria-hidden />
+        <strong>Shots</strong>
+        <span>{selected ? selected.label + (selected.nsfw ? " · 18+" : "") : "Choose a scene"}</span>
+        <i aria-hidden className="cw-compose-arrow" />
+      </button>
       {shown ? (
-        <div className="mt-2 flex flex-wrap gap-1.5 lg:max-h-[22rem] lg:overflow-y-auto lg:pr-1">
+        <div className="cw-compose-shots">
           {shots.map((s) => {
             const on = s.id === shotId;
             const count = stills.filter((item) => item.url && !/\.mp4($|\?)/i.test(item.url) && editUsesShot(s, item)).length;
@@ -2048,14 +2156,9 @@ function ShotPicker({
                   onShot(s.id);
                   setPopId(s.id);
                 }}
-                className={cn(
-                  "max-w-full rounded-full px-2.5 py-1 text-left text-[11px] font-semibold leading-snug break-words",
-                  on
-                    ? "bg-[#111827] text-white"
-                    : s.nsfw
-                      ? "bg-[#FDF2F4] text-[#374151] hover:bg-[#FCE7EB]"
-                      : "bg-[#F3F4F8] text-[#374151] hover:bg-[#E8EAEF]",
-                )}
+                className="cw-compose-shot"
+                aria-pressed={on}
+                aria-haspopup="dialog"
               >
                 {s.label}
                 {s.nsfw ? " · 18+" : ""}
@@ -2076,7 +2179,7 @@ function ShotPicker({
                 <img src={thumbSrc(hoverPhoto.url, 480)} alt="" className="aspect-[3/4] w-full object-cover" />
               ) : (
                 <div className="aspect-[3/4] w-full bg-[#F3F4F8] p-3 text-[12px] leading-snug text-[#4B5563]">
-                  Belum ada foto dari shot ini.
+                  No images yet for this shot.
                 </div>
               )}
               <div className="space-y-1 p-2 text-[11px] leading-snug">
@@ -2092,20 +2195,18 @@ function ShotPicker({
           )
         : null}
       {shot ? (
-        <div className="fixed inset-0 z-50 flex items-end justify-center bg-black/40 p-4 sm:items-center" onClick={() => setPopId("")}>
-          <div
-            role="dialog"
-            aria-label={shot.label}
-            className="max-h-[min(80vh,640px)] w-full max-w-md overflow-y-auto rounded-2xl bg-white p-3 shadow-xl"
-            onClick={(e) => e.stopPropagation()}
-          >
+        <dialog ref={dialogRef} aria-label={shot.label} className="cw-compose-dialog"
+          onClick={(event) => { if (event.target === event.currentTarget) setPopId(""); }}
+          onCancel={() => setPopId("")}
+        >
+          <div className="p-5">
             <div className="flex items-start justify-between gap-2">
               <div>
                 <p className="text-[13px] font-semibold text-[#111827]">
                   {shot.label}
                   {shot.nsfw ? " · 18+" : ""}
                 </p>
-                <p className="mt-0.5 text-[11px] text-[#9CA3AF]">Foto yang pernah digenerate dari shot ini.</p>
+                <p className="mt-1 text-[13px] text-[#52617B]">Shot selected. Close to keep it or copy its details into your prompt.</p>
               </div>
               <button type="button" className="text-[16px] leading-none text-[#6B7280]" onClick={() => setPopId("")} aria-label="Close">
                 ×
@@ -2116,15 +2217,15 @@ function ShotPicker({
                 {photos.map((photo) => (
                   <a key={photo.url} href={photo.url} target="_blank" rel="noreferrer" className="block overflow-hidden rounded-lg bg-[#F3F4F8]">
                     {/* eslint-disable-next-line @next/next/no-img-element */}
-                    <img src={thumbSrc(photo.url, 240)} alt="" className="aspect-[3/4] w-full object-cover" />
+                    <img src={thumbSrc(photo.url, 240)} alt={`View ${shot.label} result`} className="aspect-[3/4] w-full object-cover" />
                   </a>
                 ))}
               </div>
             ) : (
-              <p className="mt-3 text-[12px] text-[#9CA3AF]">Belum ada foto dari shot ini.</p>
+              <p className="mt-3 text-[12px] text-[#52617B]">No images yet for this shot.</p>
             )}
             <details className="mt-3">
-              <summary className="cursor-pointer text-[11px] font-semibold text-[#6B7280]">8 blok</summary>
+              <summary className="cursor-pointer text-[13px] font-semibold text-[#475569]">Shot details</summary>
               <div className="mt-2 space-y-1.5 text-[11px] leading-snug text-[#4B5563]">
                 {blocks.map(([title, body]) => (
                   <p key={title}>
@@ -2141,34 +2242,37 @@ function ShotPicker({
             <div className="mt-3 flex items-center justify-between gap-2">
               <button
                 type="button"
-                className="text-[11px] font-semibold text-[#6B7280]"
+                className="cw-compose-link"
                 onClick={() => {
                   onShot("");
                   setPopId("");
                 }}
               >
-                Lepas
+                Remove shot
               </button>
               <button
                 type="button"
-                className="rounded-full bg-[#111827] px-3 py-1 text-[11px] font-semibold text-white"
+                className="cw-compose-copy"
                 onClick={() => {
                   onShot(shot.id);
                   onAdd(compileShotPrompt(shot, hair));
                   setPopId("");
                 }}
               >
-                Add to description
+                Copy shot into prompt
               </button>
             </div>
           </div>
-        </div>
+        </dialog>
       ) : null}
     </div>
   );
 }
 
 function PresetPicker({
+  expanded,
+  onExpand,
+  paused,
   categories,
   picked,
   openCat,
@@ -2178,6 +2282,9 @@ function PresetPicker({
   onPick,
   onEditChip,
 }: {
+  expanded: boolean;
+  onExpand: () => void;
+  paused: boolean;
   categories: PresetCategory[];
   picked: Record<string, PickedChip>;
   openCat: string | null;
@@ -2187,13 +2294,17 @@ function PresetPicker({
   onPick: (categoryId: string, optionId: string, customText?: string) => void;
   onEditChip: (categoryId: string, prompt: string) => void;
 }) {
+  const count = categories.filter((cat) => picked[cat.id]).length;
   return (
-    <div className="rounded-xl border border-[#FECACA] bg-[#FFF7ED]/30 p-3">
-      <p className="text-[12px] font-semibold">Presets</p>
-      <p className="mt-0.5 text-[11px] leading-snug text-[#9CA3AF]">
-        Satu pilihan per blok. Isinya cuma bagian itu. Adult 18+ di paling bawah.
-      </p>
-      <div className="mt-2 space-y-2">
+    <div className="cw-compose-panel">
+      <button type="button" className="cw-compose-disclosure" aria-expanded={expanded} onClick={onExpand}>
+        <Sliders size={19} aria-hidden />
+        <strong>Presets</strong>
+        <span>{paused ? count + " selected · not applied" : count ? count + " selected" : "Pose, outfit, lighting and framing"}</span>
+        <i aria-hidden className="cw-compose-arrow" />
+      </button>
+      <div hidden={!expanded} className="cw-compose-categories space-y-2">
+        <p>{paused ? "Remove the selected shot to apply presets." : "Choose one option per category."}</p>
         {categories.map((cat) => {
           const chip = picked[cat.id];
           const open = openCat === cat.id;
@@ -2202,14 +2313,15 @@ function PresetPicker({
               <button
                 type="button"
                 onClick={() => onToggleCat(cat.id)}
-                className={cn("flex w-full items-center justify-between px-3 py-2 text-left text-[13px] font-semibold", cat.wash)}
+                className="cw-compose-category"
+                aria-expanded={open}
               >
                 <span>
                   {cat.label}
                   {cat.nsfw ? <span className="ml-1 text-[10px] font-normal opacity-80">18+</span> : null}
                   {chip ? <span className="ml-1 font-normal opacity-80">· {chip.label}</span> : null}
                 </span>
-                <span className="text-[10px] opacity-60">{open ? "▴" : "▾"}</span>
+                <i className="cw-compose-arrow" aria-hidden="true" />
               </button>
               {open ? (
                 <div className="space-y-1 p-2">
@@ -2233,7 +2345,7 @@ function PresetPicker({
                         value={chip.prompt}
                         onChange={(e) => onEditChip(cat.id, e.target.value)}
                         rows={3}
-                        className="mt-1 w-full resize-none rounded-lg border border-[#E5E7EB] px-2 py-1.5 text-[12px] font-normal text-[#111827] outline-none focus:border-[#E11D48]"
+                        className="mt-1 w-full resize-y rounded-lg border border-[#E5E7EB] px-2 py-1.5 text-[13px] font-normal text-[#111827]"
                       />
                     </label>
                   ) : null}
@@ -2249,10 +2361,11 @@ function PresetPicker({
                     <input
                       value={openCat === cat.id ? customDraft : ""}
                       onChange={(e) => setCustomDraft(e.target.value)}
-                      placeholder="Custom fragment…"
+                      aria-label={`Custom ${cat.label} prompt`}
+                      placeholder="Custom prompt…"
                       className="min-w-0 flex-1 rounded-md border border-[#E5E7EB] px-2 py-1 text-[12px]"
                     />
-                    <button type="submit" className="text-[11px] font-semibold text-[#E11D48]">
+                    <button type="submit" className="cw-compose-link">
                       Add
                     </button>
                   </form>
@@ -2277,36 +2390,27 @@ function PresetChips({
   onToggleCat: (id: string) => void;
   onClear: (id: string) => void;
 }) {
+  const selected = categories.filter((cat) => picked[cat.id]);
+  if (!selected.length) return null;
   return (
-    <>
-      {categories.map((cat) => {
+    <div className="cw-compose-chips" role="group" aria-label="Selected presets">
+      {selected.map((cat) => {
         const chip = picked[cat.id];
-        if (!chip) return null;
         return (
-          <button
-            key={cat.id}
-            type="button"
-            onClick={() => onToggleCat(cat.id)}
-            className="rounded-full bg-[#111827] px-2 py-0.5 text-[11px] text-white"
-          >
-            {chip.label}
-            <span
-              className="ml-1 opacity-70"
-              onClick={(e) => {
-                e.stopPropagation();
-                onClear(cat.id);
-              }}
-            >
-              ×
-            </span>
-          </button>
+          <div key={cat.id}>
+            <button type="button" title={cat.label} onClick={() => onToggleCat(cat.id)}>
+              {chip.label}{cat.nsfw ? " · 18+" : ""}{!chip.prompt.trim() ? " · empty" : ""}
+            </button>
+            <button type="button" aria-label={`Remove ${chip.label}`} onClick={() => onClear(cat.id)}>×</button>
+          </div>
         );
       })}
-    </>
+    </div>
   );
 }
 
 function GenerateImageCanvas({
+  needsDirection,
   characterId,
   name,
   avatar,
@@ -2330,25 +2434,25 @@ function GenerateImageCanvas({
   setBanner,
   imageMode,
   setImageMode,
-  poseRef,
-  setPoseRef,
   lookRef,
+  referenceKey,
   setLookRef,
   poseHint,
   skipRevamp,
-  onGenerate,
   onEnterClone,
   libraryStills,
   identityUrl,
-  cloneSlot,
   setCloneSlot,
   clonePose,
   setClonePose,
   cloneNote,
   setCloneNote,
+  hasFaceLock,
+  threeQuarterUrl,
   bodyLockUrl,
   stamp,
 }: {
+  needsDirection: boolean;
   characterId: string;
   name: string;
   avatar: string | null;
@@ -2376,6 +2480,7 @@ function GenerateImageCanvas({
   poseRef: string;
   setPoseRef: (v: string) => void;
   lookRef: string;
+  referenceKey: string;
   setLookRef: (v: string) => void;
   poseHint: string;
   skipRevamp?: boolean;
@@ -2389,6 +2494,8 @@ function GenerateImageCanvas({
   setClonePose?: (v: "character" | "look") => void;
   cloneNote?: string;
   setCloneNote?: (v: string) => void;
+  hasFaceLock: boolean;
+  threeQuarterUrl?: string;
   bodyLockUrl?: string;
 }) {
   const router = useRouter();
@@ -2416,281 +2523,301 @@ function GenerateImageCanvas({
       )
       .catch(() => undefined);
   }, []);
+  const [presetsOpen, setPresetsOpen] = useState(false);
+  const presetPanel = useRef<HTMLDivElement>(null);
+  const views = [
+    { label: "Headshot", url: identityUrl },
+    { label: "Three-quarter", url: threeQuarterUrl },
+    { label: "Full body", url: bodyLockUrl },
+  ];
+
+  function editPreset(id: string) {
+    setPresetsOpen(true);
+    if (id !== openCat) onToggleCat(id);
+    requestAnimationFrame(() => {
+      const button = presetPanel.current?.querySelectorAll<HTMLButtonElement>(".cw-compose-category");
+      const category = button?.[categories.findIndex((c) => c.id === id)];
+      const selected = category?.parentElement?.querySelector<HTMLElement>('button[aria-pressed="true"], textarea');
+      (selected ?? category)?.focus();
+    });
+  }
+
   return (
-    <div className="p-4">
-      <div className="flex justify-center gap-2">
-        <button
-          type="button"
-          onClick={() => setImageMode("chat")}
-          className={cn(
-            "rounded-full px-3 py-1 text-[12px] font-semibold",
-            imageMode === "chat" ? "border border-[#E11D48] text-[#E11D48]" : "bg-[#F3F4F8] text-[#9CA3AF]",
-          )}
-        >
-          Chat to generate
-        </button>
-        <button
-          type="button"
-          onClick={() => setImageMode("sheet")}
-          className={cn(
-            "rounded-full px-3 py-1 text-[12px] font-semibold",
-            imageMode === "sheet" ? "border border-[#E11D48] text-[#E11D48]" : "bg-[#F3F4F8] text-[#9CA3AF]",
-          )}
-        >
-          Complete set
-        </button>
-        <button
-          type="button"
-          onClick={() => {
-            setImageMode("pose-real");
-            onEnterClone?.();
-          }}
-          className={cn(
-            "rounded-full px-3 py-1 text-[12px] font-semibold",
-            imageMode === "pose-real" ? "border border-[#E11D48] text-[#E11D48]" : "bg-[#F3F4F8] text-[#9CA3AF]",
-          )}
-        >
-          Clone Image
-        </button>
-      </div>
-      {imageMode === "sheet" ? (
-        <div className="mx-auto mt-6 max-w-lg rounded-xl border border-[#FECACA] p-5 text-center">
-          <p className="text-[14px] font-semibold">Complete set</p>
-          <p className="mt-2 text-[13px] leading-relaxed text-[#6B7280]">
-            Three locked stills of @{name}: <strong>Headshot</strong>, <strong>3/4 body</strong>, <strong>Full body</strong>.
-            Hands and feet stay anatomically correct on the body shots. GPT Image 2.5 Sunburst. Then compose 1×3.
-            Existing views are skipped.
-          </p>
-          {avatar ? (
-            // eslint-disable-next-line @next/next/no-img-element
-            <img src={thumbSrc(avatar, 320, stamp)} alt="" className="mx-auto mt-4 aspect-[3/4] w-40 rounded-lg object-cover" />
-          ) : null}
-          <p className="mt-3 text-[12px] text-[#9CA3AF]">Hit Generate. Locked to GPT Image 2.5 Sunburst.</p>
-        </div>
-      ) : null}
-      {imageMode === "pose-real" ? (
-        <div className="mx-auto mt-6 max-w-lg">
-          <p className="text-[14px] font-semibold">Clone Image</p>
-          <p className="mt-1 text-[13px] leading-relaxed text-[#6B7280]">
-            Muse. Look = outfit. Prompt = pose + background. Kosong = studio + pose chip.
-          </p>
-          <div className="mt-3 flex gap-2">
-            <button
-              type="button"
-              onClick={() => setClonePose?.("character")}
-              className={`rounded-full px-3 py-1 text-[12px] font-semibold ${clonePose === "character" ? "border border-[#E11D48] text-[#E11D48]" : "bg-[#F3F4F8] text-[#6B7280]"}`}
-            >
-              Pose: our character
-            </button>
-            <button
-              type="button"
-              onClick={() => setClonePose?.("look")}
-              className={`rounded-full px-3 py-1 text-[12px] font-semibold ${clonePose === "look" ? "border border-[#E11D48] text-[#E11D48]" : "bg-[#F3F4F8] text-[#6B7280]"}`}
-            >
-              Pose: look photo
-            </button>
-          </div>
-          <div className="mt-3 flex gap-2">
-            {identityUrl ? (
-              <div className="overflow-hidden rounded-lg border border-[#E5E7EB]">
-                {/* eslint-disable-next-line @next/next/no-img-element */}
-                <img src={thumbSrc(identityUrl, 120)} alt="" className="h-16 w-12 object-cover" />
-                <p className="px-1 py-0.5 text-center text-[9px] font-semibold text-[#6B7280]">FACE</p>
-              </div>
-            ) : null}
-            {bodyLockUrl ? (
-              <div className="overflow-hidden rounded-lg border border-[#E5E7EB]">
-                {/* eslint-disable-next-line @next/next/no-img-element */}
-                <img src={thumbSrc(bodyLockUrl, 120)} alt="" className="h-16 w-12 object-cover" />
-                <p className="px-1 py-0.5 text-center text-[9px] font-semibold text-[#6B7280]">BODY</p>
-              </div>
-            ) : (
-              <p className="self-center text-[12px] text-[#E11D48]">No full body — Complete set first.</p>
-            )}
-          </div>
-          <div className="mt-4">
-            <PoseRefDrop
-              value={lookRef}
-              onChange={(u) => {
-                setLookRef(u);
-                setCloneSlot?.("look");
-              }}
-              title="LOOK / ILLUSTRATION"
-              hint={lookRef ? "This outfit/style goes on @{name}." : "Library or drop illustration. Required."}
-              active
-              onFocusSlot={() => setCloneSlot?.("look")}
-              library={libraryStills}
-            />
-          </div>
-          <textarea
-            value={cloneNote || ""}
-            onChange={(e) => setCloneNote?.(e.target.value)}
-            rows={3}
-            placeholder="Pose + latar. Contoh: leaning on a café counter, night street, sitting on office chair, hands on hips…"
-            className="mt-4 w-full rounded-lg border border-[#E5E7EB] px-3 py-2 text-[13px] outline-none"
-          />
-          {poseHint ? <p className="mt-2 text-[12px] font-semibold text-[#E11D48]">{poseHint}</p> : null}
-        </div>
-      ) : null}
-      {imageMode === "chat" ? (
-      <>
-      {!bodyLockUrl ? (
-        <div className="mt-3 rounded-xl bg-[#FFF1F2] px-3 py-2 text-[12px] font-semibold text-[#9F1239]">
-          @{name} has FACE (identity) but no BODY lock. Open Complete set and hit Generate — then Chat to generate unlocks.
-        </div>
-      ) : banner ? (
-        <div className="mt-3 flex items-start justify-between rounded-xl bg-[#FFF1F2] px-3 py-2 text-[12px] text-[#9F1239]">
-          <span>
-            Face + body locked. Presets + text set pose, clothes, place. Recast a photo is Clone Image — not a lock.
-          </span>
-          <button type="button" onClick={() => setBanner(false)}>
-            ×
+    <div className="cw-compose">
+      <div className="cw-compose-heading">
+        <h2>Generate image</h2>
+        <div className="cw-compose-modes" role="group" aria-label="Image mode">
+          <button type="button" onClick={() => setImageMode("chat")} aria-pressed={imageMode === "chat"}>
+            Prompt
+          </button>
+          <button type="button" onClick={() => setImageMode("sheet")} aria-pressed={imageMode === "sheet"}>
+            Image set
+          </button>
+          <button
+            type="button"
+            onClick={() => {
+              setImageMode("pose-real");
+              onEnterClone?.();
+            }}
+            aria-pressed={imageMode === "pose-real"}
+          >
+            Clone image
           </button>
         </div>
+      </div>
+
+      {imageMode === "sheet" ? (
+        <section aria-label="Character image set" className="cw-compose-pane">
+          <h3>Reference photos for {name}</h3>
+          <p>Generate set fills in missing views and combines all three photos. Existing views are kept.</p>
+          <div className="cw-compose-views">
+            {views.map(({ label, url }) => (
+              <figure key={label}>
+                {url ? (
+                  // eslint-disable-next-line @next/next/no-img-element
+                  <img src={thumbSrc(url, 560, stamp)} alt={`${name}, ${label}`} />
+                ) : (
+                  <div className="cw-compose-missing">Missing</div>
+                )}
+                <figcaption>{label}</figcaption>
+              </figure>
+            ))}
+          </div>
+          <p>Model · GPT Image 2.5 Sunburst</p>
+        </section>
       ) : null}
-      <div className="mt-3 grid gap-3 lg:grid-cols-[minmax(280px,34%)_minmax(0,1fr)]">
-        <div className="space-y-3">
-          <ShotPicker
-            shots={shots}
-            shotId={shotId}
-            onShot={onShot}
-            hair={hair}
-            stills={shotStills}
-            onAdd={(text) => {
-              const previous = shots.map((s) => compileShotPrompt(s, hair).trim());
-              setPrompt(descriptionWithShot(prompt, text, previous));
-            }}
-          />
-          <PresetPicker
-            categories={categories}
-            picked={picked}
-            openCat={openCat}
-            customDraft={customDraft}
-            setCustomDraft={setCustomDraft}
-            onToggleCat={onToggleCat}
-            onPick={onPick}
-            onEditChip={onEditChip}
-          />
-        </div>
-        <div className="rounded-xl border border-[#FECACA] p-3">
-          <p className="text-[12px] font-semibold">Description</p>
-          <div className="relative mt-2 flex flex-wrap items-center gap-1">
-            <button
-              type="button"
-              onClick={() => setPickFace((v) => !v)}
-              className="inline-flex items-center gap-1 rounded-full border border-[#E5E7EB] bg-[#F9FAFB] px-2 py-0.5 text-[12px] font-semibold"
-              title="Face lock. Type @ to switch character."
-            >
-              {avatar ? (
-                // eslint-disable-next-line @next/next/no-img-element
-                <img src={thumbSrc(avatar, 64)} alt="" className="h-4 w-4 rounded-full object-cover" />
-              ) : null}
-              FACE · @{name}
-            </button>
-            {pickFace ? (
-              <div className="absolute left-0 top-8 z-20 max-h-56 w-64 overflow-auto rounded-xl border border-[#E5E7EB] bg-white p-1 shadow-lg">
-                {library.map((c) => (
-                  <button
-                    key={c.id}
-                    type="button"
-                    onClick={() => {
-                      setPickFace(false);
-                      if (c.id !== characterId) router.push(`/create/characters/${c.id}/workspace?tool=generate-image`);
-                    }}
-                    className={cn(
-                      "flex w-full items-center gap-2 rounded-lg px-2 py-1.5 text-left text-[12px]",
-                      c.id === characterId ? "bg-[#111827] text-white" : "hover:bg-[#F3F4F8]",
-                    )}
-                  >
-                    {c.thumbUrl || c.identityUrl ? (
+
+      {imageMode === "pose-real" ? (
+        <section aria-label="Clone image" className="cw-compose-pane">
+          <div className="cw-compose-clone">
+            <div>
+              <h3>Character</h3>
+              <div className="cw-compose-views">
+                {views.filter((_, index) => index !== 1).map(({ label, url }) => (
+                  <figure key={label}>
+                    {url ? (
                       // eslint-disable-next-line @next/next/no-img-element
-                      <img src={thumbSrc(c.thumbUrl || c.identityUrl || "", 64)} alt="" className="h-6 w-6 rounded-full object-cover" />
-                    ) : null}
-                    @{c.name}
-                  </button>
+                      <img src={thumbSrc(url, 360, stamp)} alt={`${name}, ${label}`} />
+                    ) : (
+                      <div className="cw-compose-missing">Missing</div>
+                    )}
+                    <figcaption>{label}</figcaption>
+                  </figure>
                 ))}
               </div>
-            ) : null}
-            <PresetChips categories={categories} picked={picked} onToggleCat={onToggleCat} onClear={onClear} />
-          </div>
-          {stack.length ? (
-            <p className="mt-2 rounded-lg bg-[#F9FAFB] px-2 py-1.5 text-[11px] leading-relaxed text-[#4B5563]">
-              <span className="font-semibold text-[#111827]">Stack · </span>
-              {stack.join(" · ")}
-            </p>
-          ) : null}
-          {poseHint && imageMode === "chat" ? <p className="mt-2 text-[12px] font-semibold text-[#E11D48]">{poseHint}</p> : null}
-          {imageMode === "chat" && shotId ? (
-            <div className="mt-2 flex items-center justify-between gap-2 rounded-lg bg-[#111827] px-2 py-1.5 text-[12px] text-white">
-              <p className="min-w-0 truncate font-semibold">
-                Shot kepilih · {armedShot?.label || shotId}
-                {armedShot?.nsfw ? " · 18+" : ""}
-              </p>
-              <button type="button" className="shrink-0 font-semibold" onClick={() => onShot("")}>
-                Lepas
-              </button>
+              {hasFaceLock && bodyLockUrl ? (
+                <p>{name} · Face and body locked</p>
+              ) : (
+                <p className="cw-compose-warning">Complete the image set first.</p>
+              )}
             </div>
-          ) : null}
-          <textarea
-            value={prompt}
-            onChange={(e) => {
-              const v = e.target.value;
-              setPrompt(v);
-              if (v.endsWith("@")) setPickFace(true);
-            }}
-            rows={8}
-            placeholder={
-              shotId
-                ? "Catatan tambahan. Kerangka Shot tetap dipakai."
-                : `Pose, clothes, café, camera. Face + body are @${name}.`
-            }
-            className="mt-2 w-full resize-none text-[14px] outline-none"
-          />
-          <div className="mt-1 flex flex-wrap items-center justify-between gap-2">
-            <p className="text-[11px] text-[#6B7280]">
-              {imageMode === "chat"
-                ? shotId
-                  ? "Shot yang kepilih yang dipakai. Chip di sini nggak ikut. Adult 18+ tetap kelihatan."
-                  : "Satu chip per blok. Yang kepilih masuk ke prompt. Adult 18+ tetap di bawah."
-                : skipRevamp
-                  ? "Paid model — prompt as written."
-                  : "Long JSON is trimmed on Generate."}
-            </p>
-            {imageMode === "chat" || skipRevamp ? null : (
-            <button
-              type="button"
-              disabled={revampBusy || !prompt.trim()}
-              onClick={() => {
-                setRevampBusy(true);
-                setRevampNote("");
-                void fetch(`/api/characters/${characterId}?op=revamp-prompt`, {
-                  method: "POST",
-                  headers: { "Content-Type": "application/json" },
-                  body: JSON.stringify({ prompt }),
-                })
-                  .then(async (res) => {
-                    const json = await res.json();
-                    if (!res.ok) throw new Error(json.error || "revamp failed");
-                    if (json.prompt) setPrompt(json.prompt);
-                    setRevampNote(
-                      json.revamped
-                        ? (json.warnings || []).join(" ") || "Revamped."
-                        : "Already short — left as-is.",
-                    );
-                  })
-                  .catch((err) => setRevampNote(err instanceof Error ? err.message : String(err)))
-                  .finally(() => setRevampBusy(false));
-              }}
-              className="text-[11px] font-semibold text-[#E11D48] disabled:text-[#D1D5DB]"
-            >
-              {revampBusy ? "Revamping…" : "Revamp prompt"}
-            </button>
-            )}
+            <div className="cw-compose-look">
+              <h3>Outfit reference <span>Required</span></h3>
+              <PoseRefDrop
+                key={referenceKey}
+                value={lookRef}
+                onChange={(u) => {
+                  setLookRef(u);
+                  setCloneSlot?.("look");
+                }}
+                title={lookRef ? "Change outfit photo" : "Upload or drop an image"}
+                hint={lookRef ? `Use this outfit for ${name}.` : "Choose an outfit photo from your device or library."}
+                active
+                onFocusSlot={() => setCloneSlot?.("look")}
+                library={libraryStills}
+              />
+              {lookRef ? (
+                <button type="button" className="cw-compose-link" onClick={() => { setLookRef(""); setCloneSlot?.("look"); }}>
+                  Remove outfit reference
+                </button>
+              ) : null}
+            </div>
           </div>
+          <div className="cw-compose-poses" role="group" aria-label="Pose source">
+            <strong>Use pose from</strong>
+            <button type="button" onClick={() => setClonePose?.("character")} aria-pressed={clonePose === "character"}>
+              Character
+            </button>
+            <button type="button" onClick={() => setClonePose?.("look")} aria-pressed={clonePose === "look"}>
+              Outfit photo
+            </button>
+          </div>
+          <label className="cw-compose-note">
+            Pose and background <span>Optional</span>
+            <textarea
+              value={cloneNote || ""}
+              onChange={(e) => setCloneNote?.(e.target.value)}
+              rows={3}
+              placeholder="Leaning on a café counter by a sunlit window"
+            />
+          </label>
+          {poseHint ? <p role="status" className="cw-compose-warning">{poseHint}</p> : null}
+        </section>
+      ) : null}
+
+      {imageMode === "chat" ? (
+      <>
+        <div className="cw-compose-flow">
+          <section aria-label="Image description" className="cw-compose-editor" onKeyDown={(e) => {
+            if (e.key === "Escape" && pickFace) { e.stopPropagation(); setPickFace(false); }
+          }}>
+            <div className="cw-compose-top">
+              <div className="cw-compose-switcher" onBlur={(e) => {
+                if (e.relatedTarget && !e.currentTarget.contains(e.relatedTarget)) setPickFace(false);
+              }}>
+                <button
+                  type="button"
+                  onClick={() => setPickFace((v) => !v)}
+                  className="cw-compose-person"
+                  aria-expanded={pickFace}
+                  aria-label={`Switch character, currently ${name}`}
+                  title="Switch character or type @ in the prompt"
+                >
+                  {avatar ? (
+                    // eslint-disable-next-line @next/next/no-img-element
+                    <img src={thumbSrc(avatar, 96, stamp)} alt="" />
+                  ) : null}
+                  <span>@{name}</span>
+                  <i aria-hidden="true" className="cw-compose-arrow" />
+                </button>
+                {pickFace ? (
+                  <div className="cw-compose-people" role="group" aria-label="Switch character">
+                    {library.length === 0 ? <p>No other photos available yet.</p> : null}
+                    {library.map((c) => (
+                      <button
+                        key={c.id}
+                        type="button"
+                        aria-current={c.id === characterId}
+                        onClick={() => {
+                          setPickFace(false);
+                          if (c.id !== characterId) router.push(`/create/characters/${c.id}/workspace?tool=generate-image`);
+                        }}
+                      >
+                        {c.thumbUrl || c.identityUrl ? (
+                          // eslint-disable-next-line @next/next/no-img-element
+                          <img src={thumbSrc(c.thumbUrl || c.identityUrl || "", 96)} alt="" />
+                        ) : null}
+                        <span>@{c.name}</span>
+                      </button>
+                    ))}
+                  </div>
+                ) : null}
+              </div>
+              {!hasFaceLock || !bodyLockUrl ? (
+                <p className="cw-compose-warning">
+                  Missing {!hasFaceLock ? "face" : "body"} reference.{" "}
+                  <button className="cw-compose-link" type="button" onClick={() => setImageMode("sheet")}>Open image set</button>
+                </p>
+              ) : banner ? (
+                <div className="cw-compose-lock">
+                  <svg aria-hidden="true" width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8">
+                    <rect x="4" y="10" width="16" height="11" rx="3" /><path d="M7 10V7a5 5 0 0 1 10 0v3M12 14v3" />
+                  </svg>
+                  Using locked references
+                  <button type="button" aria-label="Dismiss lock status" onClick={() => setBanner(false)}>×</button>
+                </div>
+              ) : null}
+            </div>
+            {shotId ? (
+              <div className="cw-compose-selected">
+                <strong>Shot · {armedShot?.label || shotId}{armedShot?.nsfw ? " · 18+" : ""}</strong>
+                <button type="button" className="cw-compose-link" onClick={() => onShot("")}>Remove shot</button>
+              </div>
+            ) : null}
+            <label className="cw-compose-input">
+              <span>{armedShot ? "Additional direction" : "Describe your image"}</span>
+              <textarea
+                value={prompt}
+                onChange={(e) => {
+                  const v = e.target.value;
+                  setPrompt(v);
+                  if (v.endsWith("@")) setPickFace(true);
+                }}
+                rows={4}
+                placeholder={armedShot
+                  ? "Add details to the selected shot…"
+                  : "A candid portrait at a sidewalk café, soft afternoon light, relaxed smile…"}
+              />
+            </label>
+            {armedShot || needsDirection ? (
+              <p role="status" className="cw-direction-hint">
+                {armedShot
+                  ? "Presets paused. The selected shot overrides presets until you remove it."
+                  : "Write a prompt, choose a shot or combine presets."}
+              </p>
+            ) : null}
+            <PresetChips categories={categories} picked={picked} onToggleCat={editPreset} onClear={onClear} />
+            {stack.length ? (
+              <details className="cw-compose-stack">
+                <summary>{armedShot ? "Preset text · not applied" : "View preset text"}</summary>
+                <p>{stack.join(" · ")}</p>
+              </details>
+            ) : null}
+            {poseHint ? <p role="status" className="cw-compose-warning">{poseHint}</p> : null}
+          </section>
+          <div className="cw-compose-extras">
+            <ShotPicker
+              shots={shots}
+              shotId={shotId}
+              onShot={onShot}
+              hair={hair}
+              stills={shotStills}
+              onAdd={(text) => {
+                const previous = shots.map((s) => compileShotPrompt(s, hair).trim());
+                setPrompt(descriptionWithShot(prompt, text, previous));
+              }}
+            />
+            <div ref={presetPanel}>
+              <PresetPicker
+                expanded={presetsOpen}
+                onExpand={() => setPresetsOpen((open) => !open)}
+                paused={Boolean(armedShot)}
+                categories={categories}
+                picked={picked}
+                openCat={openCat}
+                customDraft={customDraft}
+                setCustomDraft={setCustomDraft}
+                onToggleCat={onToggleCat}
+                onPick={onPick}
+                onEditChip={onEditChip}
+              />
+            </div>
+            <div className="cw-compose-hint" role="status" data-has-shot={Boolean(armedShot)}>
+              {imageMode === "chat" || skipRevamp ? null : (
+                <button
+                  type="button"
+                  disabled={revampBusy || !prompt.trim()}
+                  onClick={() => {
+                    setRevampBusy(true);
+                    setRevampNote("");
+                    void fetch(`/api/characters/${characterId}?op=revamp-prompt`, {
+                      method: "POST",
+                      headers: { "Content-Type": "application/json" },
+                      body: JSON.stringify({ prompt }),
+                    })
+                      .then(async (res) => {
+                        const json = await res.json();
+                        if (!res.ok) throw new Error(json.error || "revamp failed");
+                        if (json.prompt) setPrompt(json.prompt);
+                        setRevampNote(
+                          json.revamped
+                            ? (json.warnings || []).join(" ") || "Revamped."
+                            : "Already short — left as-is.",
+                        );
+                      })
+                      .catch((err) => setRevampNote(err instanceof Error ? err.message : String(err)))
+                      .finally(() => setRevampBusy(false));
+                  }}
+                  className="text-[11px] font-semibold text-[#E11D48] disabled:text-[#D1D5DB]"
+                >
+                  {revampBusy ? "Revamping…" : "Revamp prompt"}
+                </button>
+                )}
+            </div>
           {imageMode === "chat" ? null : revampNote ? <p className="mt-1 text-[11px] text-[#9A3412]">{revampNote}</p> : null}
+          </div>
         </div>
-      </div>
-      </>
+        </>
       ) : null}
     </div>
   );
@@ -2705,6 +2832,7 @@ function EditImageCanvas({
   setMode,
   base,
   setBase,
+  beginBaseUpload,
   extra,
   setExtra,
   extras,
@@ -2729,7 +2857,6 @@ function EditImageCanvas({
   onToggleCat,
   onPick,
   onEditChip,
-  onClear,
   categories,
   library,
 }: {
@@ -2741,10 +2868,11 @@ function EditImageCanvas({
   setMode: (v: string) => void;
   base: string;
   setBase: (v: string) => void;
+  beginBaseUpload: () => () => boolean;
   extra: string;
   setExtra: (v: string) => void;
   extras?: string[];
-  setExtras?: (v: string[]) => void;
+  setExtras: React.Dispatch<React.SetStateAction<string[]>>;
   products: string[];
   setProducts: (v: string[]) => void;
   plates: Record<ProductFraming, string>;
@@ -2780,18 +2908,16 @@ function EditImageCanvas({
         ];
   const pane = surface === "try-on" ? "product" : surface === "face-swap" ? "face-swap" : mode;
   return (
-    <div className="p-4">
+    <div className="cw-edit">
+      <h2>{surface === "try-on" ? "Try-on" : surface === "face-swap" ? "Face swap" : "Edit still"}</h2>
       {modes.length ? (
-      <div className="flex flex-wrap justify-center gap-2">
+      <div className="cw-edit-modes" role="group" aria-label="Edit mode">
         {modes.map((m) => (
           <button
             key={m.id}
             type="button"
             onClick={() => setMode(m.id)}
-            className={cn(
-              "rounded-full px-3 py-1 text-[12px] font-semibold",
-              mode === m.id ? "border border-[#E11D48] text-[#E11D48]" : "bg-[#F3F4F8] text-[#6B7280]",
-            )}
+            aria-pressed={mode === m.id}
           >
             {m.label}
           </button>
@@ -2831,6 +2957,7 @@ function EditImageCanvas({
           stills={stills}
           base={base}
           setBase={setBase}
+          beginBaseUpload={beginBaseUpload}
           setPickBase={setPickBase}
           extra={extra}
           setExtra={setExtra}
@@ -2858,32 +2985,24 @@ function EditChatPane({
   stills,
   base,
   setBase,
+  beginBaseUpload,
   setPickBase,
-  extra,
-  setExtra,
   extras,
   setExtras,
   prompt,
   setPrompt,
   mode,
-  picked,
-  openCat,
-  customDraft,
-  setCustomDraft,
-  onToggleCat,
-  onPick,
-  onEditChip,
-  categories,
 }: {
   name: string;
   stills: { slot: string; url: string; label: string }[];
   base: string;
   setBase: (v: string) => void;
+  beginBaseUpload: () => () => boolean;
   setPickBase: (v: boolean) => void;
   extra: string;
   setExtra: (v: string) => void;
   extras?: string[];
-  setExtras?: (v: string[]) => void;
+  setExtras: React.Dispatch<React.SetStateAction<string[]>>;
   prompt: string;
   setPrompt: (v: string) => void;
   mode: string;
@@ -2896,41 +3015,66 @@ function EditChatPane({
   onEditChip: (categoryId: string, prompt: string) => void;
   categories: PresetCategory[];
 }) {
+  // A base selection must not cancel independent uploads to Image 2, 3 or 4.
+  const uploads = [useSelectionTask(mode), useSelectionTask(mode), useSelectionTask(mode)];
+  const [errors, setErrors] = useState<Record<number, string>>({});
+
+  function updateExtra(i: number, url: string) {
+    setExtras((prev) => prev.map((value, index) => index === i ? url : value));
+  }
+
+  async function uploadImage(file: File, i = -1) {
+    const owns = i < 0 ? beginBaseUpload() : uploads[i].begin();
+    setErrors((prev) => ({ ...prev, [i]: "" }));
+    try {
+      const form = new FormData();
+      form.append("file", file);
+      form.append("kind", "character");
+      const res = await fetch("/api/media/upload", { method: "POST", body: form });
+      if (!owns()) return;
+      const json = await res.json();
+      if (!owns()) return;
+      if (!res.ok || !json.mediaUrl) throw new Error("Upload failed");
+      if (i < 0) setBase(json.mediaUrl);
+      else updateExtra(i, json.mediaUrl);
+    } catch {
+      if (owns()) setErrors((prev) => ({ ...prev, [i]: "Upload failed. Please try again." }));
+    }
+  }
+
   return (
     <>
-      <div className="mt-3 rounded-xl bg-[#FFF1F2] px-3 py-2 text-[12px] text-[#9F1239]">
+      <div className={mode === "upscale" ? "cw-overwrite" : "cw-helper"}>
         {mode === "retouch"
-          ? "Pick the still. The note changes the clothes. Face, pose, and place stay."
+          ? "Describe a new outfit. Keep the face, pose and location."
           : mode === "chat"
-            ? "Backdrop only. Pose and clothes stay. Type the new place."
-            : "Pick the still to edit."}
+            ? "Describe the new setting or add a reference. Pose and clothes stay the same."
+            : mode === "upscale"
+              ? "Upscaling to 4K replaces the low-resolution file."
+              : "Choose an image to remove its background."}
       </div>
-      <div className="mt-3 grid gap-3 lg:grid-cols-[240px_minmax(0,1fr)]">
-        <div className="rounded-xl border border-[#FECACA] p-3">
+      <div className="cw-edit-fields">
+        <div className="rounded-xl border border-[#E2E5EE] p-3">
           <p className="text-[12px] font-semibold">Base image</p>
           {base ? (
             // eslint-disable-next-line @next/next/no-img-element
             <img src={base} alt="" className="mt-2 aspect-[3/4] w-full rounded-lg object-cover" />
           ) : null}
           <p className="mt-2 text-[11px] font-semibold text-[#6B7280]">Library · @{name}</p>
-          <label className="mt-2 flex w-full cursor-pointer justify-center rounded-lg bg-[#E11D48] py-3 text-[12px] font-semibold text-white">
+          <label className="mt-2 flex w-full cursor-pointer justify-center rounded-lg bg-[#6035DB] py-3 text-[12px] font-semibold text-white">
             Upload image
             <input
               type="file"
               accept="image/png,image/jpeg,image/webp"
-              className="hidden"
-              onChange={async (e) => {
+              className="sr-only"
+              onChange={(e) => {
                 const f = e.target.files?.[0];
-                if (!f) return;
-                const form = new FormData();
-                form.append("file", f);
-                form.append("kind", "character");
-                const res = await fetch("/api/media/upload", { method: "POST", body: form });
-                const json = await res.json();
-                if (res.ok) setBase(json.mediaUrl);
+                e.target.value = "";
+                if (f) void uploadImage(f);
               }}
             />
           </label>
+          {errors[-1] ? <p role="alert">{errors[-1]}</p> : null}
           {stills.length ? (
             <div className="mt-2 grid max-h-72 grid-cols-3 gap-1 overflow-auto">
               {stills.map((s) => (
@@ -2941,7 +3085,9 @@ function EditChatPane({
                     setBase(s.url);
                     setPickBase(false);
                   }}
-                  className={cn("overflow-hidden rounded-md border", base === s.url ? "border-[#E11D48]" : "border-[#E5E7EB]")}
+                  className={cn("overflow-hidden rounded-md border", base === s.url ? "border-[#6035DB]" : "border-[#E5E7EB]")}
+                  aria-label={s.label}
+                  aria-pressed={base === s.url}
                   title={s.label}
                 >
                   {/* eslint-disable-next-line @next/next/no-img-element */}
@@ -2953,38 +3099,39 @@ function EditChatPane({
             <p className="mt-2 text-[11px] text-[#9CA3AF]">No stills yet. Generate first, or upload.</p>
           )}
         </div>
-        <div className="flex flex-col rounded-xl border border-[#FECACA] p-3">
-          <p className="text-[12px] font-semibold">Edit description</p>
+        <div className="flex flex-col rounded-xl border border-[#E2E5EE] p-3">
+          <label htmlFor="cw-note" className="text-[13px] font-semibold">Edit description</label>
           <textarea
+            id="cw-note"
             value={prompt}
             onChange={(e) => setPrompt(e.target.value)}
-            rows={10}
+            rows={6}
             maxLength={20000}
             placeholder={
               mode === "upscale"
                 ? "Optional. Generate will 4K-upscale the base still and replace the low-res file."
                 : mode === "retouch"
-                  ? "telanjang, or a yellow bikini. The old outfit goes."
+                  ? "A navy linen jacket with rolled sleeves."
                   : mode === "bg"
                     ? "Optional. Remove the background."
                     : "The new place. Pose and clothes stay."
             }
-            className="mt-2 min-h-[180px] w-full flex-1 resize-none text-[14px] outline-none"
+            className="mt-2 min-h-[130px] w-full flex-1 resize-y text-[14px] outline-none"
           />
           <p className="mt-2 text-right text-[12px] text-[#9CA3AF]">{prompt.length}/20000</p>
           {mode === "chat" || mode === "retouch" ? (
-            <div className="mt-3 border-t border-[#FECACA] pt-3">
-              <p className="text-[11px] font-semibold tracking-[0.14em] text-[#9CA3AF]">IMAGE 2 · 3 · 4</p>
+            <div className="mt-3 border-t border-[#E2E5EE] pt-3">
+              <p className="text-[11px] font-semibold tracking-[0.14em] text-[#9CA3AF]">OPTIONAL REFERENCES</p>
               <p className="mt-0.5 text-[11px] leading-snug text-[#9CA3AF]">
                 {mode === "retouch"
-                  ? "Optional. Upload the clothes. Image 1 stays this still."
-                  : "Optional. Place, light, object, or another person. Prompt what they do. Image 1 stays this character."}
+                  ? "Add up to three outfit references."
+                  : "Add up to three references for the place, lighting or objects."}
               </p>
               <div className="mt-2 grid grid-cols-3 gap-2">
                 {[0, 1, 2].map((i) => {
                   const url = extras?.[i] || "";
                   return (
-                    <div key={i} className="overflow-hidden rounded-lg border border-[#FECACA] bg-[#FFF7ED]/40">
+                    <div key={i} className="overflow-hidden rounded-lg border border-[#E2E5EE] bg-[#F1EFFF]/40">
                       {url ? (
                         // eslint-disable-next-line @next/next/no-img-element
                         <img src={thumbSrc(url, 240)} alt="" className="aspect-square w-full object-cover" />
@@ -2993,37 +3140,28 @@ function EditChatPane({
                           Image {i + 2}
                         </div>
                       )}
-                      <div className="flex border-t border-[#FECACA]">
-                        <label className="flex-1 cursor-pointer py-1.5 text-center text-[11px] font-semibold text-[#E11D48]">
+                      <div className="flex border-t border-[#E2E5EE]">
+                        <label className="flex-1 cursor-pointer py-1.5 text-center text-[11px] font-semibold text-[#6035DB]">
                           Upload
                           <input
                             type="file"
                             accept="image/png,image/jpeg,image/webp"
-                            className="hidden"
-                            onChange={async (e) => {
+                            className="sr-only"
+                            onChange={(e) => {
                               const f = e.target.files?.[0];
                               e.target.value = "";
-                              if (!f || !setExtras) return;
-                              const form = new FormData();
-                              form.append("file", f);
-                              form.append("kind", "character");
-                              const res = await fetch("/api/media/upload", { method: "POST", body: form });
-                              const json = await res.json();
-                              if (!res.ok || !json.mediaUrl) return;
-                              const next = [...(extras && extras.length === 3 ? extras : ["", "", ""])];
-                              next[i] = json.mediaUrl;
-                              setExtras(next);
+                              if (f) void uploadImage(f, i);
                             }}
                           />
                         </label>
+                        {errors[i] ? <p role="alert">{errors[i]}</p> : null}
                         {url ? (
                           <button
                             type="button"
                             onClick={() => {
-                              if (!setExtras) return;
-                              const next = [...(extras && extras.length === 3 ? extras : ["", "", ""])];
-                              next[i] = "";
-                              setExtras(next);
+                              uploads[i].invalidate();
+                              setErrors((prev) => ({ ...prev, [i]: "" }));
+                              updateExtra(i, "");
                             }}
                             className="px-2 text-[11px] text-[#9CA3AF]"
                           >
@@ -3046,10 +3184,8 @@ function EditChatPane({
 function FaceSwapPane({
   name,
   identity,
-  stills,
   base,
   setBase,
-  pickBase,
   setPickBase,
   library,
 }: {
@@ -3068,15 +3204,30 @@ function FaceSwapPane({
   const [donorName, setDonorName] = useState("");
   const [donorStills, setDonorStills] = useState<{ url: string; label: string }[]>([]);
   const [donorBusy, setDonorBusy] = useState(false);
+  const [poseError, setPoseError] = useState("");
+  const pose = useSelectionTask();
+
+  function beginPose(id: string, label: string) {
+    const owns = pose.begin();
+    setBase("");
+    setDonorStills([]);
+    setDonorId(id);
+    setDonorName(label);
+    setDonorBusy(true);
+    setPoseError("");
+    setPickBase(false);
+    return owns;
+  }
 
   async function loadDonor(id: string, fallbackName: string, fallbackPose: string) {
-    setDonorId(id);
-    setDonorName(fallbackName);
-    setDonorBusy(true);
-    setPickBase(false);
+    const owns = beginPose(id, fallbackName);
     try {
       const res = await fetch(`/api/characters/${id}`);
+      if (!owns()) return;
+      if (!res.ok) throw new Error("Donor unavailable");
       const row = await res.json();
+      if (!owns()) return;
+      if (row.id && row.id !== id) throw new Error("Unexpected donor");
       const seen = new Set<string>();
       const next: { url: string; label: string }[] = [];
       const push = (url?: string | null, label?: string) => {
@@ -3088,35 +3239,39 @@ function FaceSwapPane({
       push(row.identityUrl, "Identity");
       for (const s of row.slots || []) push(s.url, s.label || s.key);
       for (const e of row.edits || []) push(e.url, "Edit");
+      if (!next.length) throw new Error("No donor photos");
       setDonorStills(next);
       setDonorName(row.name || fallbackName);
       const pick = next.find((s) => s.url === fallbackPose) || next.find((s) => s.url !== row.identityUrl) || next[0];
       if (pick) setBase(pick.url);
     } catch {
+      if (!owns()) return;
       setDonorStills(fallbackPose ? [{ url: fallbackPose, label: fallbackName }] : []);
-      if (fallbackPose) setBase(fallbackPose);
+      setPoseError(fallbackPose
+        ? "Couldn't load donor photos. Select the saved photo below to use it, or choose another source."
+        : "Couldn't load donor photos. Choose another source.");
     } finally {
-      setDonorBusy(false);
+      if (owns()) setDonorBusy(false);
     }
   }
 
   return (
     <>
-      <div className="mt-3 flex items-center gap-3 rounded-xl bg-[#FFF1F2] px-3 py-2">
-        <div className="min-w-0 flex-1 text-[12px] text-[#9F1239]">
-          Hasilnya @{name}, bukan character di Image 1. Image 1 = pinjam pose/baju. FACE lock @{name}. File masuk library @{name}.
+      <div className="cw-lock-line">
+        <div className="min-w-0 flex-1 text-[12px] text-[#34364C]">
+          <strong>{identity ? "Locked face" : "Face reference needed"} · @{name}</strong><br />The selected photo supplies the pose and outfit.
         </div>
         {identity ? (
           // eslint-disable-next-line @next/next/no-img-element
           <img src={thumbSrc(identity, 96)} alt="" className="h-12 w-12 shrink-0 rounded-lg object-cover" title={`FACE lock @${name}`} />
         ) : (
-          <span className="shrink-0 text-[11px] text-[#9F1239]">Need FACE lock</span>
+          <span className="shrink-0 text-[11px] text-[#34364C]">Need FACE lock</span>
         )}
       </div>
-      <div className="mx-auto mt-3 grid max-w-4xl gap-3 md:grid-cols-2">
-        <div className="rounded-xl border border-[#FECACA] p-3">
-          <p className="text-[12px] font-semibold">Image 1 · pinjam pose (bukan muka)</p>
-          <p className="mt-0.5 text-[11px] text-[#6B7280]">Pilih character. Still-nya di Image 2. Muka mereka tidak kepake.</p>
+      <div className="cw-pose-grid">
+        <div className="rounded-xl border border-[#E2E5EE] p-3">
+          <p className="text-[12px] font-semibold">Choose a pose source</p>
+          <p className="mt-0.5 text-[11px] text-[#6B7280]">Choose a character or upload a photo.</p>
           {library.length ? (
             <div className="mt-2 grid max-h-72 grid-cols-4 gap-1.5 overflow-auto">
               {library.map((c) => {
@@ -3128,7 +3283,8 @@ function FaceSwapPane({
                     type="button"
                     title={c.name}
                     onClick={() => void loadDonor(c.id, c.name, pose)}
-                    className={cn("overflow-hidden rounded-md border", donorId === c.id ? "border-[#E11D48]" : "border-[#E5E7EB]")}
+                    aria-pressed={donorId === c.id}
+                    className={cn("overflow-hidden rounded-md border", donorId === c.id ? "border-[#6035DB]" : "border-[#E5E7EB]")}
                   >
                     {/* eslint-disable-next-line @next/next/no-img-element */}
                     <img src={thumbSrc(c.thumbUrl || pose, 96)} alt="" className="aspect-square w-full object-cover" />
@@ -3141,38 +3297,45 @@ function FaceSwapPane({
             <p className="mt-2 text-[11px] text-[#9CA3AF]">Need another character with a still.</p>
           )}
           <label className="mt-2 flex w-full cursor-pointer justify-center rounded-lg border border-[#E5E7EB] py-2 text-[12px] font-semibold">
-            Upload pose
+            Upload pose photo
             <input
               type="file"
               accept="image/png,image/jpeg,image/webp"
-              className="hidden"
+              className="sr-only"
               onChange={async (e) => {
                 const f = e.target.files?.[0];
                 if (!f) return;
-                const form = new FormData();
-                form.append("file", f);
-                form.append("kind", "character");
-                const res = await fetch("/api/media/upload", { method: "POST", body: form });
-                const json = await res.json();
-                if (res.ok) {
-                  setDonorId("");
-                  setDonorName("Upload");
+                e.target.value = "";
+                const owns = beginPose("", "Upload");
+                try {
+                  const form = new FormData();
+                  form.append("file", f);
+                  form.append("kind", "character");
+                  const res = await fetch("/api/media/upload", { method: "POST", body: form });
+                  if (!owns()) return;
+                  const json = await res.json();
+                  if (!owns()) return;
+                  if (!res.ok || !json.mediaUrl) throw new Error("Upload failed");
                   setDonorStills([{ url: json.mediaUrl, label: "Upload" }]);
                   setBase(json.mediaUrl);
-                  setPickBase(false);
+                } catch {
+                  if (owns()) setPoseError("Upload failed. Choose a pose or try again.");
+                } finally {
+                  if (owns()) setDonorBusy(false);
                 }
               }}
             />
           </label>
         </div>
-        <div className="rounded-xl border border-[#FECACA] p-3">
-          <p className="text-[12px] font-semibold">Image 2 · {donorName ? `pose @${donorName}` : "pose still"}</p>
-          <p className="mt-0.5 text-[11px] text-[#6B7280]">Klik still. Muka di hasil = @{name}, baju/pose dari sini.</p>
+        <div className="rounded-xl border border-[#E2E5EE] p-3">
+          <p className="text-[12px] font-semibold">Pose and outfit{donorName ? ` · ${donorName}` : ""}</p>
+          <p className="mt-0.5 text-[11px] text-[#6B7280]">Select the photo to use with @{name}.</p>
+          {poseError ? <p role="alert">{poseError}</p> : null}
           {base && base !== identity ? (
             // eslint-disable-next-line @next/next/no-img-element
             <img src={thumbSrc(base, 480)} alt="" className="mt-2 aspect-[3/4] w-full rounded-lg object-cover" />
           ) : (
-            <div className="mt-2 grid aspect-[3/4] place-items-center rounded-lg border border-dashed border-[#FECACA] text-[12px] text-[#9CA3AF]">
+            <div className="mt-2 grid aspect-[3/4] place-items-center rounded-lg border border-dashed border-[#E2E5EE] text-[12px] text-[#9CA3AF]">
               {donorBusy ? "Loading…" : donorId ? "Pick a still" : "Pick a character first"}
             </div>
           )}
@@ -3184,10 +3347,14 @@ function FaceSwapPane({
                   type="button"
                   title={s.label}
                   onClick={() => {
+                    pose.invalidate();
+                    setPoseError("");
                     setBase(s.url);
                     setPickBase(false);
                   }}
-                  className={cn("overflow-hidden rounded-md border", base === s.url ? "border-[#E11D48]" : "border-[#E5E7EB]")}
+                  aria-label={s.label}
+                  aria-pressed={base === s.url}
+                  className={cn("overflow-hidden rounded-md border", base === s.url ? "border-[#6035DB]" : "border-[#E5E7EB]")}
                 >
                   {/* eslint-disable-next-line @next/next/no-img-element */}
                   <img src={thumbSrc(s.url, 160)} alt="" className="aspect-square w-full object-cover" loading="lazy" decoding="async" />
@@ -3210,9 +3377,6 @@ function ProductPane({
   setProducts,
   prompt,
   setPrompt,
-  tryOnEngines,
-  tryOnEngineId,
-  onTryOnEngine,
 }: {
   plates: Record<ProductFraming, string>;
   framing: ProductFraming;
@@ -3226,11 +3390,17 @@ function ProductPane({
   tryOnEngineId: string;
   onTryOnEngine: (id: string) => void;
 }) {
-  const skuMax = 6;
+  const skuMax = MAX_PRODUCT_PHOTOS;
   const room = skuMax - products.length;
   const fileRef = useRef<HTMLInputElement>(null);
   const [skuCategory, setSkuCategory] = useState("");
   const [skuHint, setSkuHint] = useState("");
+  const upload = useSelectionTask(products);
+  function chooseProducts(next: string[]) {
+    upload.invalidate();
+    setSkuHint("");
+    setProducts(selectProductUrls(products, next));
+  }
   const baselines: { id: ProductFraming; label: string }[] = [
     { id: "headshot", label: "Headshot" },
     { id: "three_quarter", label: "3/4" },
@@ -3241,41 +3411,39 @@ function ProductPane({
       setSkuHint("Pick a category first.");
       return;
     }
+    // Opening a new picker supersedes the old batch even if the user cancels.
+    upload.invalidate();
     setSkuHint("");
     fileRef.current?.click();
   }
-  async function addFiles(list: FileList | File[]) {
+  async function addFiles(files: File[]) {
     if (!skuCategory) {
       setSkuHint("Pick a category first.");
       return;
     }
-    const take = [...list].slice(0, Math.max(0, skuMax - products.length));
-    if (!take.length) return;
-    const urls: string[] = [];
-    for (const f of take) {
+    const owns = upload.begin();
+    setSkuHint("");
+    const result = await uploadProductFiles(products, files, owns, async (file) => {
       const form = new FormData();
-      form.append("file", f);
+      form.append("file", file);
       form.append("kind", "product");
       form.append("category", skuCategory);
       const res = await fetch("/api/media/upload", { method: "POST", body: form });
+      if (!owns()) return {};
       const json = await res.json();
-      if (!res.ok || !json.mediaUrl) {
-        setSkuHint(json.error || "Upload failed.");
-        break;
-      }
-      urls.push(json.mediaUrl);
-    }
-    if (urls.length) {
-      setSkuHint("");
-      setProducts([...products, ...urls].slice(0, skuMax));
-    }
+      if (!res.ok || !json.mediaUrl) return { error: json.error || "Upload failed." };
+      return { mediaUrl: json.mediaUrl };
+    });
+    if (!result || !owns()) return;
+    if (result.products !== products) setProducts(result.products);
+    setSkuHint(result.hint);
   }
   return (
-    <div className="mt-3 space-y-3">
-      <div className="flex flex-wrap items-center gap-3">
+    <div className="cw-try">
+      <div className="cw-frame-row">
         <div className="min-w-0">
-          <p className="text-[11px] font-semibold text-[#111827]">Baseline</p>
-          <p className="text-[11px] text-[#9CA3AF]">Person plate · Complete set</p>
+          <p className="text-[11px] font-semibold text-[#111827]">Choose framing</p>
+          <p className="text-[11px] text-[#9CA3AF]">From the image set</p>
         </div>
         <div className="flex gap-1.5">
           {baselines.map((b) => {
@@ -3286,11 +3454,12 @@ function ProductPane({
                 key={b.id}
                 type="button"
                 disabled={!url}
-                title={url ? b.label : "Need Complete set"}
+                aria-pressed={on}
+                title={url ? b.label : "Create the missing photo in Image set"}
                 onClick={() => onFraming(b.id)}
                 className={cn(
-                  "w-14 shrink-0 overflow-hidden rounded-lg border text-center",
-                  on ? "border-[#E11D48]" : "border-[#E5E7EB]",
+                  "cw-frame shrink-0 overflow-hidden rounded-lg border text-center",
+                  on ? "border-[#6035DB]" : "border-[#E5E7EB]",
                   !url && "opacity-40",
                 )}
               >
@@ -3300,7 +3469,7 @@ function ProductPane({
                 ) : (
                   <div className="grid aspect-[3/4] place-items-center bg-[#F9FAFB] text-[8px] leading-tight text-[#9CA3AF]">—</div>
                 )}
-                <p className={cn("px-0.5 py-0.5 text-[9px] font-semibold leading-none", on ? "text-[#E11D48]" : "text-[#6B7280]")}>
+                <p className={cn("px-0.5 py-0.5 text-[12px] font-semibold leading-none", on ? "text-[#6035DB]" : "text-[#6B7280]")}>
                   {b.label}
                 </p>
               </button>
@@ -3310,16 +3479,17 @@ function ProductPane({
       </div>
 
       <div className="rounded-xl border border-[#E6E8EE] bg-white p-2.5">
-        <div className="flex items-center justify-between gap-2">
+        <div className="flex flex-wrap items-center justify-between gap-2">
           <div>
-            <p className="text-[11px] font-semibold text-[#111827]">SKU {products.length}/{skuMax}</p>
-            <p className="text-[11px] text-[#9CA3AF]">Clothes, earrings, necklace, bag, shoes…</p>
+            <p className="text-[13px] font-semibold text-[#111827]">Product photos · {products.length}/{skuMax}</p>
+            <p className="text-[11px] text-[#9CA3AF]">First photo is primary. Select from the catalog or upload by category.</p>
           </div>
           {room > 0 ? (
             <div className="flex items-center gap-2">
               <select
                 value={skuCategory}
                 onChange={(e) => {
+                  upload.invalidate();
                   setSkuCategory(e.target.value);
                   if (e.target.value) setSkuHint("");
                 }}
@@ -3333,7 +3503,7 @@ function ProductPane({
                   </option>
                 ))}
               </select>
-              <button type="button" onClick={openUpload} className="text-[11px] font-semibold text-[#E11D48]">
+              <button type="button" onClick={openUpload} className="text-[11px] font-semibold text-[#6035DB]">
                 {products.length ? "Add view" : "Upload"}
               </button>
               <input
@@ -3342,10 +3512,11 @@ function ProductPane({
                 accept="image/png,image/jpeg,image/webp"
                 multiple
                 className="hidden"
-                onChange={async (e) => {
-                  const files = e.target.files;
-                  if (files?.length) await addFiles(files);
+                onChange={(e) => {
+                  const files = Array.from(e.target.files ?? []);
                   e.target.value = "";
+                  if (files.length) void addFiles(files);
+                  else upload.invalidate();
                 }}
               />
             </div>
@@ -3353,7 +3524,7 @@ function ProductPane({
             <span className="text-[10px] text-[#9CA3AF]">Full</span>
           )}
         </div>
-        {skuHint ? <p className="mt-1 text-[11px] font-medium text-[#E11D48]">{skuHint}</p> : null}
+        {skuHint ? <p className="mt-1 text-[11px] font-medium text-[#6035DB]">{skuHint}</p> : null}
         <div className="mt-1.5 grid w-full grid-cols-3 gap-1.5 sm:max-w-[48rem] sm:grid-cols-6">
           {Array.from({ length: skuMax }, (_, i) => (
             <div key={i} className="relative">
@@ -3363,7 +3534,8 @@ function ProductPane({
                   <img src={products[i]} alt="" className="aspect-square w-full rounded-lg bg-[#F9FAFB] object-contain" />
                   <button
                     type="button"
-                    onClick={() => setProducts(products.filter((_, j) => j !== i))}
+                    aria-label={`Remove product photo ${i + 1}`}
+                    onClick={() => chooseProducts(products.filter((_, j) => j !== i))}
                     className="absolute right-0.5 top-0.5 rounded-full bg-white/90 px-1 text-[10px] font-semibold text-[#6B7280]"
                   >
                     ×
@@ -3384,15 +3556,16 @@ function ProductPane({
         max={skuMax}
         reloadKey={products.join("|")}
         onPick={(url) => {
-          if (products.includes(url)) setProducts(products.filter((u) => u !== url));
-          else if (products.length < skuMax) setProducts([...products, url]);
+          if (products.includes(url)) chooseProducts(products.filter((u) => u !== url));
+          else if (products.length < skuMax) chooseProducts([...products, url]);
         }}
       />
 
       <input
         value={prompt}
         onChange={(e) => setPrompt(e.target.value)}
-        placeholder="Optional: gold hoops, layer the necklace, wearing the set…"
+        aria-label="Styling notes"
+        placeholder="Optional styling notes"
         className="w-full rounded-lg border border-[#E5E7EB] px-3 py-1.5 text-[13px] outline-none"
       />
     </div>

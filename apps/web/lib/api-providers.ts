@@ -251,7 +251,7 @@ function migrateLegacy() {
         baseURL: "https://api.meta.ai/v1",
         tier: "paid",
         label: "muse",
-        note: "Muse Image 1.0. OpenAI-compatible images API. $0.01/image.",
+        note: "Muse Image 1.0 and Muse Video 2. Same key. $0.01/image, $0.08/s video.",
       });
     }
     const envOai = (process.env.OPENAI_API_KEY || "").trim();

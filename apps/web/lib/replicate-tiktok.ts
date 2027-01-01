@@ -5,7 +5,7 @@ import os from "node:os";
 import path from "node:path";
 import OpenAI from "openai";
 import { getCharacter } from "./characters";
-import { grokImagineVideoI2V, cometSeedanceI2V } from "./cloud-video";
+import { grokImagineVideoI2V, cometSeedanceI2V, museVideo2I2V } from "./cloud-video";
 import { dashscopeWan3Video } from "./dashscope-wan";
 import { imageEngine, listEngines } from "./engines";
 import { extractPromptStills } from "./media-frame";
@@ -176,8 +176,10 @@ Rules: ok=false if extra people, no human, duration<2, or not 9:16-ish. Max ${MA
 }
 
 async function paidI2v(engineId: PaidI2vId, stillPath: string, prompt: string, seconds: number, jobId: string) {
-  const sec = Math.min(engineId === "grok-imagine-video" ? 15 : 12, Math.max(4, Math.round(seconds)));
+  const cap = engineId === "grok-imagine-video" ? 15 : engineId === "muse-video-2" ? 30 : 12;
+  const sec = Math.min(cap, Math.max(4, Math.round(seconds)));
   if (engineId === "grok-imagine-video") return grokImagineVideoI2V(stillPath, prompt, sec);
+  if (engineId === "muse-video-2") return museVideo2I2V(stillPath, prompt, sec, undefined, "9:16");
   if (engineId === "seedance-2-5" || engineId === "seedance-2-0") return cometSeedanceI2V(stillPath, prompt, sec, engineId);
   return dashscopeWan3Video({
     prompt,

@@ -1,10 +1,11 @@
 export function SoonCanvas({ tool }: { tool: string }) {
   return (
-    <div className="grid min-h-[320px] place-items-center p-8 text-center">
-      <div>
-        <p className="text-[14px] font-semibold capitalize">{tool.replace(/-/g, " ")}</p>
-        <p className="mt-1 text-[13px] text-[#6B7280]">Soon — listed so the IA is complete. Canvas is not faked.</p>
-      </div>
+    <div className="cw-video cw-video-soon">
+      <section className="cw-video-card">
+        <span className="cw-video-tag">Coming soon</span>
+        <h2 className="cw-video-title">{tool.replace(/-/g, " ")}</h2>
+        <p className="cw-video-note">Choose an available video tool to keep working with this character.</p>
+      </section>
     </div>
   );
 }

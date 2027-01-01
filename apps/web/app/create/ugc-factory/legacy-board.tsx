@@ -87,6 +87,7 @@ const VIDEO_MODELS = [
   { id: "wan-3-0-std", label: "Wan 3.0 std" },
   { id: "seedance-2-5", label: "Seedance 2.5" },
   { id: "grok-imagine-video", label: "Grok Video" },
+  { id: "muse-video-2", label: "Muse Video 2" },
 ] as const;
 
 const SCRIPT_MODELS = [
@@ -109,7 +110,7 @@ function Storyboard({ detail, recipe, busy, visualBusy, previewBusy, onApprove, 
   const who = recipe?.family === "talent" ? ` The person is an adult in ${marketName}. A named character only generates when that character's country is this market.` : "";
   const plan = recipe?.family === "slideshow"
     ? "Generate Production makes the slides from this approved script. It does not write a new script."
-    : `Generate Production films ${length}. Each scene uses its own seconds. The short line stays at the top and the spoken line stays at the bottom, and that spoken line is the voiceover. The scenes are joined with the voice on. Wan 3.0, Wan 3.0 std, Seedance, and Grok Video all receive that same scene list. A scene longer than the model's max is refused before any clip starts. Grok Video stops at 15 seconds per scene.${who}`;
+    : `Generate Production films ${length}. Each scene uses its own seconds. The short line stays at the top and the spoken line stays at the bottom, and that spoken line is the voiceover. The scenes are joined with the voice on. Wan 3.0, Wan 3.0 std, Seedance, Grok Video, and Muse Video 2 all receive that same scene list. A scene longer than the model's max is refused before any clip starts. Grok Video stops at 15 seconds per scene. Muse Video 2 is 4–30 seconds at 720p.${who}`;
   const clip = detail.outputUrl || detail.produce?.mediaUrl || "";
   return (
     <div className="mt-4 grid gap-2 text-[13px]">

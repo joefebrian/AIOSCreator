@@ -1,5 +1,5 @@
 import { NextResponse } from "next/server";
-import { duePublications } from "@/lib/publications";
+import { duePublications, getPublication } from "@/lib/publications";
 import { publishNow } from "@/lib/social-publish";
 
 export const runtime = "nodejs";
@@ -9,7 +9,8 @@ export async function POST() {
   const due = duePublications();
   const results = [];
   for (const post of due) {
-    results.push(await publishNow(post));
+    // A previous job may have yielded while this row was removed.
+    if (getPublication(post.id)) results.push(await publishNow(post));
   }
   return NextResponse.json({ ran: results.length, results });
 }

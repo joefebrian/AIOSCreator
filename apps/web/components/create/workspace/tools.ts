@@ -19,6 +19,7 @@ export const IMAGE_TOOLS = [
 
 export const WORKSPACE_I2V_ENGINES = [
   "grok-imagine-video",
+  "muse-video-2",
   "seedance-2-5",
   "kling-3-0-std",
   "wan-3-0",

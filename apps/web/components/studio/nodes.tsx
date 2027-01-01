@@ -917,7 +917,8 @@ export function VideoGeneratorNode({ id, data, selected }: NodeProps<StudioNode>
               e.id === "kling-3-0-std" ||
               e.id === "wan-3-0" ||
               e.id === "wan-3-0-std" ||
-              e.id === "grok-imagine-video"),
+              e.id === "grok-imagine-video" ||
+              e.id === "muse-video-2"),
         );
         setEngines(list);
         if (

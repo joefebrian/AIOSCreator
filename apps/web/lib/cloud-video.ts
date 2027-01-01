@@ -1,5 +1,6 @@
 import { spawnSync } from "node:child_process";
 import fs from "node:fs";
+import os from "node:os";
 import path from "node:path";
 import { grokImagineI2V } from "./grok-imagine";
 import { higgsfieldKling30StdI2V, higgsfieldSeedanceExtend, higgsfieldSeedanceI2V, higgsfieldSeedanceRef2V } from "./higgsfield";
@@ -160,6 +161,135 @@ export async function grokImagineVideoI2V(srcImage: string, prompt: string, seco
     durationSec: Math.min(15, Math.max(3, Math.round(seconds || 6))),
     resolution: "720p",
   });
+}
+
+const MUSE_RATIOS = new Set(["16:9", "9:16", "4:3", "3:4", "1:1", "21:9"]);
+
+function museRatio(aspect?: string) {
+  const raw = (aspect || "9:16").replace(/\s/g, "");
+  return MUSE_RATIOS.has(raw) ? raw : "9:16";
+}
+
+function museJpeg(file: string) {
+  const tmp = path.join(os.tmpdir(), `muse-ref-${path.basename(file).replace(/\W+/g, "").slice(0, 24)}-${Date.now()}.jpg`);
+  const bin = process.env.FFMPEG_PATH || "ffmpeg";
+  const run = spawnSync(bin, ["-y", "-i", file, "-vf", "scale='min(1280,iw)':-2", "-q:v", "3", tmp], { encoding: "utf8" });
+  if (run.status !== 0 || !fs.existsSync(tmp) || fs.statSync(tmp).size < 1000) {
+    try { fs.rmSync(tmp, { force: true }); } catch { /* keep going with the original */ }
+    return file;
+  }
+  return tmp;
+}
+
+function museImageUrl(file: string) {
+  const jpeg = museJpeg(file);
+  const mime = jpeg.toLowerCase().endsWith(".png") ? "image/png" : jpeg.toLowerCase().endsWith(".webp") ? "image/webp" : "image/jpeg";
+  return { url: `data:${mime};base64,${fs.readFileSync(jpeg).toString("base64")}`, temp: jpeg !== file ? jpeg : "" };
+}
+
+type MuseJob = {
+  id?: string;
+  status?: string;
+  error?: { message?: string; code?: string };
+  message?: string;
+};
+
+function museError(json: MuseJob, status: number) {
+  const code = json.error?.code || "";
+  const message = json.error?.message || json.message || `Muse Video HTTP ${status}`;
+  return code === "content_policy_violation" ? `${message} (content policy)` : message;
+}
+
+async function museVideoOnce(
+  p: CloudCreds,
+  srcImage: string,
+  prompt: string,
+  seconds: number,
+  extraPaths: string[],
+  aspect: string | undefined,
+  onProgress?: (label: string) => void,
+) {
+  const sec = Math.min(30, Math.max(4, Math.round(seconds || 8)));
+  const files = [srcImage, ...extraPaths].filter((file, index, all) => file && fs.existsSync(file) && all.indexOf(file) === index).slice(0, 20);
+  const packed: ReturnType<typeof museImageUrl>[] = [];
+  const root = v1Root(p.baseURL);
+  onProgress?.("Muse Video 2…");
+  try {
+    for (const file of files) packed.push(museImageUrl(file));
+    const tags = packed.map((_, index) => `@Image${index + 1}`).join(", ");
+    const text = (prompt || "").trim();
+    const named = /@Image\d+/.test(text)
+      ? text
+      : `Keep ${tags || "@Image1"} consistent. @Image1 is the first frame. ${text || "Natural motion with ambient sound."}`;
+    const created = await fetch(`${root}/videos`, {
+      method: "POST",
+      headers: {
+        Authorization: `Bearer ${p.apiKey}`,
+        "Content-Type": "application/json",
+      },
+      body: JSON.stringify({
+        model: p.model || "muse-video-2.0",
+        prompt: named,
+        reference_images: packed.map((row) => ({ image_url: row.url })),
+        duration: sec,
+        ratio: museRatio(aspect),
+        resolution: "720p",
+      }),
+      signal: AbortSignal.timeout(60_000),
+    });
+    const createdJson = (await created.json().catch(() => ({}))) as MuseJob;
+    if (!created.ok) throw cloudHttpError(created.status, museError(createdJson, created.status));
+    const taskId = createdJson.id;
+    if (!taskId) throw new Error("Muse Video 2 returned no video id");
+    if ((createdJson.status || "").toLowerCase() === "failed") throw new Error(museError(createdJson, created.status));
+
+    for (let i = 0; i < 48; i++) {
+      await sleep(15_000);
+      const res = await fetch(`${root}/videos/${encodeURIComponent(taskId)}`, {
+        headers: { Authorization: `Bearer ${p.apiKey}` },
+        signal: AbortSignal.timeout(20_000),
+      });
+      const json = (await res.json().catch(() => ({}))) as MuseJob;
+      if (!res.ok) throw cloudHttpError(res.status, museError(json, res.status));
+      const status = (json.status || "").toLowerCase();
+      if (status === "queued" || status === "in_progress" || !status) continue;
+      if (status !== "completed") throw new Error(museError(json, res.status));
+      const dl = await fetch(`${root}/videos/${encodeURIComponent(taskId)}/content`, {
+        headers: { Authorization: `Bearer ${p.apiKey}` },
+        signal: AbortSignal.timeout(180_000),
+      });
+      const type = dl.headers.get("content-type") || "";
+      if (!dl.ok || type.includes("json")) {
+        const fail = (await dl.json().catch(() => ({}))) as MuseJob;
+        throw cloudHttpError(dl.status, museError(fail, dl.status));
+      }
+      return Buffer.from(await dl.arrayBuffer());
+    }
+    throw new Error("Muse Video 2 timed out waiting for the clip");
+  } finally {
+    for (const row of packed) {
+      if (row.temp) {
+        try { fs.rmSync(row.temp, { force: true }); } catch { /* temp jpeg */ }
+      }
+    }
+  }
+}
+
+/** Meta Muse Video 2. Same Meta Model API key as Muse Image. JSON, not the OpenAI videos SDK. */
+export async function museVideo2I2V(
+  srcImage: string,
+  prompt: string,
+  seconds = 8,
+  extraPaths?: string[],
+  aspect?: string,
+  onProgress?: (label: string) => void,
+) {
+  const sec = Math.min(30, Math.max(4, Math.round(seconds || 8)));
+  return withCloudFailover(
+    "muse-video-2",
+    (hit) => museVideoOnce(hit, srcImage, prompt, sec, extraPaths || [], aspect, onProgress),
+    { kind: "motion", durationSec: sec, resolution: "720p" },
+  );
 }
 
 export async function cometSeedanceI2V(

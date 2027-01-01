@@ -2,14 +2,13 @@
 
 import { TARGET_MARKETS } from "@/lib/markets";
 
-import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { useCallback, useEffect, useEffectEvent, useLayoutEffect, useMemo, useRef, useState } from "react";
 import { createPortal } from "react-dom";
 import Link from "next/link";
 import { studioVideoPrompt } from "@/lib/character-prompts";
-import { pollJob } from "@/lib/http";
+import { readJson, type JobRow } from "@/lib/http";
 import { thumbSrc } from "@/lib/media-url";
 import { inferCategory } from "@/lib/product-category";
-import { cn } from "@/lib/cn";
 import { AFFILIATE_DISCLOSURE } from "@/lib/affiliate-skill";
 import { affiliateCopyTarget } from "@/lib/affiliate-copy";
 import { i2vPromptFromScript, type ScriptPack } from "@/lib/ugc-script";
@@ -60,15 +59,16 @@ function skuCover(p: Product) {
 
 function ChipRow<T extends string>({ label, value, options, onChange }: { label: string; value: T; options: readonly { id: T; label: string }[]; onChange: (id: T) => void }) {
   return (
-    <div className="mt-2">
-      <p className="text-[11px] font-semibold text-[#6B7280]">{label}</p>
-      <div className="mt-1 flex flex-wrap gap-1.5">
+    <div className="cw-video-group" role="group" aria-label={label}>
+      <p className="cw-video-label">{label}</p>
+      <div className="cw-video-actions">
         {options.map((row) => (
           <button
             key={row.id}
             type="button"
             onClick={() => onChange(row.id)}
-            className={cn("rounded-full px-2.5 py-1 text-[11px] font-semibold", value === row.id ? "bg-[#111827] text-white" : "border border-[#E5E7EB]")}
+            aria-pressed={value === row.id}
+            className="cw-video-chip"
           >
             {row.label}
           </button>
@@ -207,6 +207,44 @@ function settingLine(scene: string, background: string, mood: string) {
   return bits.join(", ");
 }
 
+type Frame = { url: string; origin: "character" | "history" | "muse" };
+type Operation = { kind: "script" | "muse"; revision: number; frameRevision: number; source: string };
+
+function newDraft(characterId: string, productId: string, revision: number, neutral = "") {
+  return {
+    characterId, productId, revision, neutral,
+    frame: null as Frame | null,
+    frameRevision: 0,
+    script: null as ScriptPack | null,
+    operation: null as Operation | null,
+    copyToken: null as symbol | null,
+    copying: "",
+    copied: "", manualUrl: "", error: "",
+  };
+}
+
+type Draft = ReturnType<typeof newDraft>;
+
+function changeContext(prev: Draft, characterId: string, productId: string) {
+  if (characterId === prev.characterId && productId === prev.productId) return prev;
+  return newDraft(characterId, productId, prev.revision + 1, characterId === prev.characterId ? prev.neutral : "");
+}
+
+// pollJob has no cancellation hook during its delay. Stop locally before the
+// next read if the user left this operation. The server job keeps running.
+async function pollMuse(id: string, owns: () => boolean) {
+  while (owns()) {
+    const res = await fetch(`/api/jobs/${id}`);
+    if (!owns()) return;
+    const job = await readJson<JobRow>(res);
+    if (!owns()) return;
+    if (!res.ok) throw new Error(job.error || `job HTTP ${res.status}`);
+    if (job.status === "failed") throw new Error(job.error || "try-on failed");
+    if (job.status === "completed") return job.mediaUrl;
+    await new Promise((resolve) => setTimeout(resolve, 2000));
+  }
+}
+
 export function AffiliateCanvas({
   name,
   characterId,
@@ -215,7 +253,11 @@ export function AffiliateCanvas({
   engineId,
   durationSec = 8,
   onMotion,
+  actionSlot,
+  onProductChange,
 }: {
+  actionSlot?: HTMLElement | null;
+  onProductChange?: (id: string) => void;
   name: string;
   characterId: string;
   identity: string | null;
@@ -233,20 +275,47 @@ export function AffiliateCanvas({
   }) => void;
 }) {
   const [products, setProducts] = useState<Product[]>([]);
-  const [productId, setProductId] = useState("");
+  const [draft, setDraft] = useState(() => newDraft(characterId, "", 0));
   const [catalog, setCatalog] = useState<CatalogSlice | null | undefined>(undefined);
   const [angle, setAngle] = useState<(typeof ANGLES)[number]["id"]>("hold");
   const [scene, setScene] = useState<(typeof SCENES)[number]["id"]>("still");
   const [background, setBackground] = useState<(typeof BACKGROUNDS)[number]["id"]>("still");
   const [mood, setMood] = useState<(typeof MOODS)[number]["id"]>("still");
   const [campaignFormat, setCampaignFormat] = useState("");
-  const [script, setScript] = useState<ScriptPack | null>(null);
-  const [busy, setBusy] = useState("");
-  const [error, setError] = useState("");
-  const [copied, setCopied] = useState("");
-  const [manualUrl, setManualUrl] = useState("");
-  const productRef = useRef(productId);
-  productRef.current = productId;
+  // Publish every transition synchronously to event/async handlers as well
+  // as to React. A second click can arrive before the next DOM commit.
+  const active = useRef(draft);
+  const live = useRef(false);
+  const motionClick = useRef(false);
+  const copyTimer = useRef<number | undefined>(undefined);
+  const publish = useCallback((change: Partial<Draft>) => {
+    if (!live.current) return;
+    const next = { ...active.current, ...change };
+    active.current = next;
+    setDraft(next);
+  }, []);
+
+  const selectProduct = useCallback((person: string, sku: string) => {
+    const next = changeContext(active.current, person, sku);
+    if (next === active.current) return;
+    window.clearTimeout(copyTimer.current);
+    publish(next);
+  }, [publish]);
+
+  useLayoutEffect(() => {
+    live.current = true;
+    return () => {
+      live.current = false;
+      window.clearTimeout(copyTimer.current);
+    };
+  }, []);
+
+  useLayoutEffect(() => {
+    selectProduct(characterId, active.current.productId);
+  }, [characterId, selectProduct]);
+
+  const { productId, copied, manualUrl, error, script, operation, frame } = draft;
+  const busy = operation?.kind;
   const plates = useMemo(() => {
     const seen = new Set<string>();
     const out: { url: string; label: string }[] = [];
@@ -257,7 +326,34 @@ export function AffiliateCanvas({
     }
     return out.slice(0, 10);
   }, [stills]);
-  const [still, setStill] = useState(plates[0]?.url || identity || "");
+  // The first three labels come from identity slots. On-model history
+  // carries no SKU metadata, so it always requires an explicit selection.
+  const neutralPlates = plates.filter((s) => ["Headshot", "3/4", "Full body"].includes(s.label));
+  const validNeutral = (url: string) => Boolean(url && (url === identity || neutralPlates.some((p) => p.url === url)));
+  const neutral = validNeutral(draft.neutral) ? draft.neutral : neutralPlates[0]?.url || identity || "";
+  const still = frame?.origin === "muse" || (frame?.origin === "history" && plates.some((s) => s.url === frame.url))
+    ? frame.url
+    : neutral;
+
+  // A refreshed character slot can also change the source without a click.
+  useLayoutEffect(() => {
+    const current = active.current;
+    if (current.operation?.kind === "muse" && current.operation.source !== still) {
+      publish({ operation: null, frameRevision: current.frameRevision + 1 });
+    }
+  }, [still, publish]);
+
+  function chooseFrame(url: string) {
+    if (active.current.revision !== draft.revision) return;
+    const fromIdentity = validNeutral(url);
+    publish({
+      frame: { url, origin: fromIdentity ? "character" : "history" },
+      neutral: fromIdentity ? url : neutral,
+      frameRevision: active.current.frameRevision + 1,
+      operation: active.current.operation?.kind === "muse" ? null : active.current.operation,
+      error: "",
+    });
+  }
 
   useEffect(() => {
     const format = new URLSearchParams(window.location.search).get("format") || "";
@@ -269,19 +365,24 @@ export function AffiliateCanvas({
   }, []);
 
   useEffect(() => {
-    fetch("/api/commerce/products")
-      .then((r) => r.json())
-      .then((j) => {
-        const list = (j.products || []) as Product[];
-        setProducts(list);
-        const q = new URLSearchParams(window.location.search).get("product");
-        const linked = list.find((p) => /^https?:\/\//i.test(p.affiliateUrl || ""));
-        if (q && list.some((p) => p.id === q)) setProductId(q);
-        else if (linked) setProductId(linked.id);
-        else if (list[0]) setProductId(list[0].id);
-      })
-      .catch(() => undefined);
-  }, []);
+    let pending = true;
+    async function loadProducts() {
+      const response = await fetch("/api/commerce/products");
+      if (!pending) return;
+      const json = await response.json();
+      const list = (json.products || []) as Product[];
+      if (!pending) return;
+      setProducts(list);
+      const current = active.current;
+      if (current.productId) return;
+      const q = new URLSearchParams(window.location.search).get("product");
+      const linked = list.find((p) => /^https?:\/\//i.test(p.affiliateUrl || ""));
+      const initial = list.find((p) => p.id === q) || linked || list[0];
+      if (initial) selectProduct(current.characterId, initial.id);
+    }
+    void loadProducts().catch(() => undefined);
+    return () => { pending = false; };
+  }, [selectProduct]);
 
   useEffect(() => {
     let live = true;
@@ -304,20 +405,13 @@ export function AffiliateCanvas({
     };
   }, []);
 
-  useEffect(() => {
-    if (!still) setStill(plates[0]?.url || identity || "");
-  }, [plates, identity, still]);
-
-  useEffect(() => {
-    setScript(null);
-    setCopied("");
-    setManualUrl("");
-  }, [productId]);
-
   const product = products.find((p) => p.id === productId);
   const identityIndex = product?.imageRoles?.indexOf("identity") ?? -1;
   const skuImg = identityIndex >= 0 ? product?.images?.[identityIndex] || "" : "";
   const [browse, setBrowse] = useState(false);
+  const opener = useRef<HTMLButtonElement>(null);
+  const dialog = useRef<HTMLDialogElement>(null);
+  const writer = useRef<HTMLButtonElement>(null);
   const [skuQuery, setSkuQuery] = useState("");
   const [skuCat, setSkuCat] = useState("All");
   const skuCats = useMemo(() => {
@@ -353,14 +447,22 @@ export function AffiliateCanvas({
     return `${label} ${n}`;
   };
 
-  const generateClip = useCallback(() => {
-    const imageUrl = still || plates[0]?.url || identity || "";
+  const generateClip = useEffectEvent(() => {
+    if (!live.current) return;
+    const current = active.current;
+    if (current.revision !== draft.revision || current.frame !== frame || current.script !== script ||
+        draft.characterId !== characterId || !product || product.id !== productId) {
+      publish({ error: "Check the active product and first frame before generating." });
+      return;
+    }
+    const imageUrl = still;
     if (!imageUrl) {
-      setError("Pick a still first. The clip opens on that picture.");
+      publish({ error: "Pick a still first. The clip opens on that picture." });
       return;
     }
     if (!script?.hook?.trim()) {
-      setError("Write the script first. HOOK (0–2s) is required.");
+      if (current.operation?.kind === "script") return;
+      publish({ error: "Write the script first. HOOK (0–2s) is required." });
       return;
     }
     const setting = settingLine(scene, background, mood);
@@ -369,6 +471,9 @@ export function AffiliateCanvas({
       script,
       setting ? `${motion} Keep the same person. Setting: ${setting}.` : motion,
     );
+    if (motionClick.current) return;
+    motionClick.current = true;
+    queueMicrotask(() => { motionClick.current = false; });
     onMotion({
       imageUrl,
       prompt,
@@ -378,41 +483,61 @@ export function AffiliateCanvas({
       extraUrls: skuImg ? [skuImg] : [],
       productId: product?.id,
     });
-  }, [still, plates, identity, script, name, product, durationSec, engineId, skuImg, onMotion, scene, background, mood]);
+  });
 
-  useEffect(() => {
-    function onBar() {
-      generateClip();
-    }
+  useLayoutEffect(() => {
+    const onBar = () => generateClip();
     window.addEventListener("creatoros:affiliate-generate", onBar);
     return () => window.removeEventListener("creatoros:affiliate-generate", onBar);
-  }, [generateClip]);
+  }, []);
 
-  useEffect(() => {
-    if (!browse) return;
-    function onKey(e: KeyboardEvent) {
-      if (e.key === "Escape") setBrowse(false);
-    }
-    window.addEventListener("keydown", onKey);
-    return () => window.removeEventListener("keydown", onKey);
+  useLayoutEffect(() => {
+    const picker = dialog.current;
+    if (!browse || !picker) return;
+    const trigger = opener.current;
+    picker.showModal();
+    picker.querySelector("input")?.focus();
+    return () => {
+      picker.close();
+      trigger?.focus({ preventScroll: true });
+    };
   }, [browse]);
 
   async function copyLink(key: string, url: string) {
-    setManualUrl("");
+    if (active.current.revision !== draft.revision) return;
+    if (active.current.copying === key) return;
+    const copyToken = Symbol();
+    const owns = () => live.current && active.current.copyToken === copyToken;
+    window.clearTimeout(copyTimer.current);
+    publish({ copyToken, copying: key, copied: "", manualUrl: "" });
     try {
       await navigator.clipboard.writeText(url);
-      setCopied(key);
-      window.setTimeout(() => setCopied((cur) => (cur === key ? "" : cur)), 1200);
+      if (!owns()) return;
+      publish({ copying: "", copied: key });
+      copyTimer.current = window.setTimeout(() => {
+        if (owns()) publish({ copied: "", copyToken: null });
+      }, 1200);
     } catch {
-      setManualUrl(url);
+      if (owns()) publish({ manualUrl: url, copying: "", copyToken: null });
     }
   }
 
+  function begin(kind: Operation["kind"]) {
+    const current = active.current;
+    if (!live.current || current !== draft || current.operation || !product || current.characterId !== characterId) return;
+    // Object identity distinguishes repeated attempts even on A → B → A.
+    const token = { kind, revision: current.revision, frameRevision: current.frameRevision, source: still };
+    publish({ operation: token, error: "" });
+    return () => {
+      const now = active.current;
+      return live.current && now.operation === token && now.revision === token.revision &&
+        (kind !== "muse" || now.frameRevision === token.frameRevision);
+    };
+  }
+
   async function writeScript() {
-    if (!productId) return;
-    const forId = productId;
-    setBusy("script");
-    setError("");
+    const owns = begin("script");
+    if (!owns) return;
     try {
       const res = await fetch("/api/jobs/script", {
         method: "POST",
@@ -424,24 +549,25 @@ export function AffiliateCanvas({
           input: `Talent: ${name} (locked identity). Angle: ${angle}. ${settingLine(scene, background, mood) ? `Setting: ${settingLine(scene, background, mood)}. ` : ""}9:16 Short/Reels. HOOK spoken+visual required. Do not repeat the hook in later beats. Product in the story from frame 1.`,
         }),
       });
+      if (!owns()) return;
       const json = await res.json();
+      if (!owns()) return;
       if (!res.ok) throw new Error(json.error || "script failed");
-      if (productRef.current !== forId) return;
-      setScript(json.script || null);
+      publish({ script: json.script || null });
     } catch (err) {
-      if (productRef.current === forId) setError(err instanceof Error ? err.message : String(err));
+      if (owns()) publish({ error: err instanceof Error ? err.message : String(err) });
     } finally {
-      if (productRef.current === forId) setBusy("");
+      if (owns()) publish({ operation: null });
     }
   }
 
   async function museOnModel() {
     if (!still || !skuImg) {
-      setError(productId && !skuImg ? "This SKU has no pack shot. A model photo is not used as the product." : "Pick a plate and a SKU first.");
+      publish({ error: productId && !skuImg ? "This SKU has no pack shot. A model photo is not used as the product." : "Pick a plate and a SKU first." });
       return;
     }
-    setBusy("muse");
-    setError("");
+    const owns = begin("muse");
+    if (!owns) return;
     try {
       const res = await fetch(`/api/characters/${characterId}?op=edit`, {
         method: "POST",
@@ -455,67 +581,120 @@ export function AffiliateCanvas({
           prompt: `Photoreal 9:16 on-model UGC. Same woman. She holds or wears the exact SKU so it is fully readable. ${product?.title || ""}. One person. No watermark.`,
         }),
       });
+      if (!owns()) return;
       const json = await res.json();
+      if (!owns()) return;
       if (!res.ok) throw new Error(json.error || "try-on failed");
       const jobId = json.jobId || json.id;
       if (!jobId) throw new Error("no job");
-      const job = await pollJob(jobId);
-      if (job.status === "failed") throw new Error(job.error || "try-on failed");
-      if (job.mediaUrl) setStill(job.mediaUrl);
+      const url = await pollMuse(jobId, owns);
+      if (owns() && url) publish({ frame: { url, origin: "muse" }, neutral });
     } catch (err) {
-      setError(err instanceof Error ? err.message : String(err));
+      if (owns()) publish({ error: err instanceof Error ? err.message : String(err) });
     } finally {
-      setBusy("");
+      if (owns()) publish({ operation: null });
     }
   }
 
-  const preview = still || plates[0]?.url || identity || "";
+  const needsScript = !script?.hook?.trim();
+  const guidance = error || needsScript ? (
+    <div className="cw-affiliate-guidance">
+      <span role={error ? "alert" : "status"}>
+        {error || (!product ? "Choose a product first." : busy === "script" ? "Writing your script…" : "Write a script with a hook before generating a clip.")}
+      </span>
+      {needsScript && product && !busy ? (
+        <button type="button" onClick={() => {
+          writer.current?.scrollIntoView({ block: "center" });
+          writer.current?.focus({ preventScroll: true });
+        }}>Go to script</button>
+      ) : null}
+    </div>
+  ) : null;
+  const preview = still;
   const openLine = !preview
     ? "Pick a still. The clip has to open on a picture."
     : plateOpen
-      ? "The first seconds are this plate. Wan starts on this picture, then moves."
-      : "The first seconds are this still.";
+      ? "The video starts on this character photo."
+      : "The video starts on this still.";
 
   return (
-    <div className="p-4">
-      <p className="text-[11px] font-semibold tracking-[0.16em] text-[#9CA3AF]">AFFILIATE · @{name}</p>
-      <h2 className="mt-1 text-lg font-black">Affiliate video</h2>
-      <p className="mt-1 max-w-xl text-[12px] leading-snug text-[#6B7280]">One still, one SKU, one hook. Generate clip uses that still.</p>
-      {error ? <p className="mt-2 text-[12px] font-semibold text-[#E11D48]">{error}</p> : null}
-
-      <div className="mt-4 grid gap-5 lg:grid-cols-[200px_minmax(0,1fr)]">
-        <div className="order-2 lg:order-1">
-          <div className="mx-auto w-[140px] overflow-hidden rounded-xl border border-[#E5E7EB] bg-[#F3F4F8] lg:mx-0 lg:w-full">
+    <div className="cw-video">
+      <div className="cw-video-head">
+        <h2 className="cw-video-title">Affiliate video</h2>
+        <span className="cw-video-note">@{name} · {durationSec}s</span>
+      </div>
+      {actionSlot ? createPortal(guidance, actionSlot) : guidance}
+      <div className="cw-video-columns">
+        <section className="cw-video-card" data-product-id={product?.id || ""}>
+          <h3 className="cw-video-label">Product</h3>
+          <button
+            type="button"
+            ref={opener}
+            onClick={() => setBrowse(true)}
+            aria-haspopup="dialog"
+            className="cw-video-product"
+          >
+            <span className="cw-video-preview">
+              {product && skuCover(product) ? (
+                // eslint-disable-next-line @next/next/no-img-element
+                <img src={thumbSrc(skuCover(product), 480)} alt="" />
+              ) : (
+                <span className="cw-video-note">No photo</span>
+              )}
+            </span>
+            <span className="cw-video-group">
+              <span className="cw-video-label">{product?.title || "Browse the catalog"}</span>
+              <span className="cw-video-note">{meta || "Catalog"}</span>
+              {product && (shopName(product.provider) || product.market) ? (
+                <span className="cw-video-note">{[shopName(product.provider), product.market?.toUpperCase()].filter(Boolean).join(" · ")}</span>
+              ) : null}
+              <span className="cw-video-actions">
+                <span className="cw-video-btn">Browse products</span>
+                {product ? <span className="cw-video-note">{skuImg ? "Pack shot" : "No pack shot"}</span> : null}
+              </span>
+            </span>
+          </button>
+          {listingLines.length ? (
+            <details className="cw-video-details">
+              <summary>Product details</summary>
+              <ul className="cw-video-note">
+                {listingLines.map((line) => (
+                  <li key={line}>{line}</li>
+                ))}
+              </ul>
+            </details>
+          ) : null}
+        </section>
+        <section className="cw-video-card">
+          <div className="cw-video-head">
+            <h3 className="cw-video-label">First frame</h3>
+            <span className="cw-video-note">{pickedStill?.label || "Still"}</span>
+          </div>
+          <div className="cw-video-preview">
             {preview ? (
               // eslint-disable-next-line @next/next/no-img-element
-              <img src={thumbSrc(preview, 480)} alt="" className="aspect-[9/16] w-full object-cover" />
+              <img src={thumbSrc(preview, 480)} alt={`First frame for ${name}`} />
             ) : (
-              <div className="grid aspect-[9/16] place-items-center px-3 text-center text-[11px] text-[#9CA3AF]">No still yet</div>
+              <span className="cw-video-note">No still yet</span>
             )}
           </div>
-          <p className="mt-1.5 text-[12px] font-semibold text-[#111827]">{pickedStill?.label || "Still"} · {durationSec}s</p>
-          <p className="text-[11px] leading-snug text-[#6B7280]">{openLine}</p>
+          <p className="cw-video-note">{openLine}</p>
           {plates.length ? (
-            <div className="mt-3">
-              <p className="text-[12px] font-semibold">First frame</p>
-              <div className="mt-1.5 flex flex-wrap gap-1.5">
-                {plates.map((s, index) => (
-                  <button
-                    key={s.url}
-                    type="button"
-                    title={s.label}
-                    onClick={() => setStill(s.url)}
-                    className={cn(
-                      "w-14 overflow-hidden rounded-lg border",
-                      still === s.url ? "border-[#E11D48]" : "border-[#E5E7EB]",
-                    )}
-                  >
-                    {/* eslint-disable-next-line @next/next/no-img-element */}
-                    <img src={thumbSrc(s.url, 120)} alt="" className="aspect-[3/4] w-full object-cover" />
-                    <p className="truncate px-0.5 py-0.5 text-center text-[9px] font-semibold text-[#6B7280]">{plateLabel(index)}</p>
-                  </button>
-                ))}
-              </div>
+            <div className="cw-video-thumbs" role="group" aria-label="Choose a first frame">
+              {plates.map((s, index) => (
+                <button
+                  key={s.url}
+                  type="button"
+                  title={s.label}
+                  onClick={() => chooseFrame(s.url)}
+                  aria-pressed={still === s.url}
+                  className="cw-video-thumb"
+                >
+                  {/* eslint-disable-next-line @next/next/no-img-element */}
+                  <img src={thumbSrc(s.url, 120)} alt="" />
+                  <span>{plateLabel(index)}</span>
+                </button>
+              ))}
             </div>
           ) : null}
           {skuImg ? (
@@ -523,185 +702,166 @@ export function AffiliateCanvas({
               type="button"
               disabled={!still || Boolean(busy)}
               onClick={() => void museOnModel()}
-              className="mt-2 rounded-full border border-[#E5E7EB] px-3 py-1 text-[11px] font-semibold disabled:opacity-40"
+              className="cw-video-btn"
             >
               {busy === "muse" ? "Muse try-on…" : "Put the SKU on this still"}
             </button>
           ) : product ? (
-            <p className="mt-2 text-[11px] text-[#9CA3AF]">No pack shot, so the still stays as it is.</p>
+            <p className="cw-video-note">No pack shot, so the still stays as it is.</p>
           ) : null}
-        </div>
-
-        <div className="order-1 min-w-0 space-y-4 lg:order-2">
-          <section data-product-id={product?.id || ""}>
-            <p className="text-[12px] font-semibold">SKU</p>
-            <button
-              type="button"
-              onClick={() => setBrowse(true)}
-              className="mt-1.5 flex w-full items-center gap-3 rounded-xl border border-[#E5E7EB] bg-white p-2 text-left"
-            >
-              {product && skuCover(product) ? (
-                // eslint-disable-next-line @next/next/no-img-element
-                <img src={thumbSrc(skuCover(product), 160)} alt="" className="h-16 w-16 shrink-0 rounded-lg border border-[#E5E7EB] object-contain bg-[#F3F4F8]" />
-              ) : (
-                <span className="grid h-16 w-16 shrink-0 place-items-center rounded-lg border border-[#E5E7EB] bg-[#F3F4F8] text-[10px] text-[#9CA3AF]">No photo</span>
-              )}
-              <span className="min-w-0 flex-1">
-                <span className="block truncate text-[11px] text-[#6B7280]">{meta || "Catalog"}</span>
-                <span className="mt-0.5 block truncate text-[13px] font-semibold text-[#111827]">{product?.title || "Browse the catalog"}</span>
-              </span>
-              <span className="shrink-0 rounded-full bg-[#111827] px-3 py-1 text-[11px] font-semibold text-white">Browse</span>
-            </button>
-
-          </section>
-
-          <section>
-            <div className="flex items-baseline justify-between gap-2">
-              <p className="text-[12px] font-semibold">Where the click goes</p>
-              {product ? (
-                <Link href={`/commerce/products?product=${product.id}`} className="shrink-0 text-[11px] font-semibold text-[#652DFF]">
-                  Products
-                </Link>
-              ) : null}
-            </div>
-            {catalog === undefined ? (
-              <p className="mt-1.5 text-[11px] text-[#9CA3AF]">Checking tracked links…</p>
-            ) : rows.length ? (
-              <div data-affiliate-offer className="mt-1.5 overflow-hidden rounded-xl border border-[#E5E7EB] bg-white">
-                {rows.map((row) => (
-                  <div key={row.key} data-market={row.market || "sku"} className="flex flex-wrap items-center gap-x-3 gap-y-1 border-b border-[#E5E7EB] px-3 py-2 last:border-b-0">
-                    <div className="min-w-0 flex-1">
-                      <p className="text-[12px] font-semibold text-[#111827]">
-                        {row.label}
-                        {row.shop ? <span className="font-normal text-[#6B7280]"> · {row.shop}</span> : null}
-                      </p>
-                      <p className="truncate text-[11px] text-[#6B7280]">
-                        {row.url ? hostOf(row.url) : "No tracked link yet"}
-                        {row.review ? ` · ${row.review}` : ""}
-                        {row.extra ? ` · ${row.extra}` : ""}
-                      </p>
-                    </div>
-                    <div className="flex shrink-0 gap-3">
-                      {row.url ? (
-                        <button
-                          type="button"
-                          aria-label={`Copy ${row.market || "SKU"} link`}
-                          onClick={() => void copyLink(row.key, row.url)}
-                          className="text-[12px] font-semibold text-[#652DFF]"
-                        >
-                          {copied === row.key ? "Copied" : "Copy"}
-                        </button>
-                      ) : null}
-                      {row.url ? (
-                        <a href={row.url} target="_blank" rel="noreferrer" className="text-[12px] font-semibold text-[#652DFF]">
-                          Open
-                        </a>
-                      ) : null}
-                      {row.shopUrl ? (
-                        <a href={row.shopUrl} target="_blank" rel="noreferrer" title="Shop listing, not the tracked link" className="text-[12px] font-semibold text-[#6B7280]">
-                          Shop
-                        </a>
-                      ) : null}
-                    </div>
-                  </div>
-                ))}
-              </div>
-            ) : (
-              <div className="mt-1.5 rounded-xl border border-[#E5E7EB] bg-white px-3 py-2.5">
-                <p className="text-[12px] text-[#4B5563]">No tracked link on this SKU yet.</p>
-                {httpsUrl(product?.sourceUrl) ? (
-                  <a href={product?.sourceUrl} target="_blank" rel="noreferrer" className="mt-1 inline-block text-[12px] font-semibold text-[#652DFF]">
-                    Open the shop listing
-                  </a>
-                ) : null}
-              </div>
-            )}
-            {manualUrl ? (
-              <input
-                readOnly
-                value={manualUrl}
-                aria-label="Copy this link manually"
-                onFocus={(event) => event.currentTarget.select()}
-                className="mt-1.5 h-8 w-full rounded-lg border border-[#E5E7EB] px-2 text-[11px] text-[#111827]"
-              />
-            ) : null}
-            <p className="mt-1.5 text-[11px] leading-snug text-[#6B7280]">{disclosure}</p>
-          </section>
-
-          {listingLines.length ? (
-            <ul className="space-y-1">
-              {listingLines.map((line) => (
-                <li key={line} className="line-clamp-2 text-[12px] leading-snug text-[#6B7280]">{line}</li>
-              ))}
-            </ul>
-          ) : null}
-
-          <section>
-            <div className="flex items-baseline justify-between gap-2">
-              <p className="text-[12px] font-semibold">Prompt</p>
-              <button
-                type="button"
-                disabled={!productId || Boolean(busy)}
-                onClick={() => void writeScript()}
-                className="rounded-full border border-[#E5E7EB] px-3 py-1 text-[11px] font-semibold disabled:opacity-40"
-              >
-                {busy === "script" ? "Writing…" : script ? "Rewrite" : "Write"}
-              </button>
-            </div>
-            <p className="mt-1 text-[12px] leading-snug text-[#6B7280]">Pick an angle, then Write. That text is the prompt. Generate clip starts on the still and speaks it.</p>
-            {campaignFormat ? <p className="mt-1 text-[11px] text-[#6B7280]">Campaign format: {campaignFormat}.</p> : null}
-            <div className="mt-1.5 flex flex-wrap gap-1.5">
-              {ANGLES.map((a) => (
-                <button
-                  key={a.id}
-                  type="button"
-                  title={a.hint}
-                  onClick={() => setAngle(a.id)}
-                  className={cn(
-                    "rounded-full px-2.5 py-1 text-[11px] font-semibold",
-                    angle === a.id ? "bg-[#E11D48] text-white" : "border border-[#E5E7EB]",
-                  )}
-                >
-                  {a.label}
-                </button>
-              ))}
-            </div>
-            <p className="mt-1.5 text-[11px] text-[#6B7280]">{angleHint}</p>
-            <ChipRow label="Scene" value={scene} options={SCENES} onChange={setScene} />
-            <ChipRow label="Background" value={background} options={BACKGROUNDS} onChange={setBackground} />
-            <ChipRow label="Mood" value={mood} options={MOODS} onChange={setMood} />
-            {settingLine(scene, background, mood) ? <p className="mt-1.5 text-[11px] text-[#6B7280]">Setting: {settingLine(scene, background, mood)}.</p> : null}
-            {script?.hook ? (
-              <div className="mt-2 space-y-1.5 rounded-xl border border-[#E5E7EB] bg-white p-2.5 text-[12px]">
-                <p className="font-semibold">{script.title}</p>
-                <p className="text-[11px] font-semibold text-[#111827]">0–2s · {script.hook}</p>
-                {script.firstFrame || script.hookVisual ? (
-                  <p className="text-[11px] text-[#6B7280]">On screen · {script.firstFrame || script.hookVisual}</p>
-                ) : null}
-                {(script.beats || []).map((b, i) => (
-                  <p key={`${b.t}-${i}`} className="text-[11px] text-[#4B5563]">
-                    <span className="font-semibold text-[#111827]">{b.t}</span> · {b.spoken}
-                  </p>
-                ))}
-                {script.cta ? <p className="text-[11px] text-[#6B7280]">CTA · {script.cta}</p> : null}
-              </div>
-            ) : null}
-          </section>
-        </div>
+        </section>
       </div>
+      <section className="cw-video-card">
+        <h3 className="cw-video-label">Script</h3>
+        {campaignFormat ? <p className="cw-video-note">Campaign format: {campaignFormat}.</p> : null}
+        <div className="cw-video-actions" role="group" aria-label="Video angle">
+          {ANGLES.map((a) => (
+            <button
+              key={a.id}
+              type="button"
+              title={a.hint}
+              onClick={() => setAngle(a.id)}
+              aria-pressed={angle === a.id}
+              className="cw-video-chip"
+            >
+              {a.label}
+            </button>
+          ))}
+        </div>
+        <p className="cw-video-note">{angleHint}</p>
+        <details className="cw-video-details">
+          <summary>Scene, background and mood</summary>
+          <ChipRow label="Scene" value={scene} options={SCENES} onChange={setScene} />
+          <ChipRow label="Background" value={background} options={BACKGROUNDS} onChange={setBackground} />
+          <ChipRow label="Mood" value={mood} options={MOODS} onChange={setMood} />
+        </details>
+        {settingLine(scene, background, mood) ? <p className="cw-video-note">Setting: {settingLine(scene, background, mood)}.</p> : null}
+        <div className="cw-video-actions">
+          <button
+            type="button"
+            ref={writer}
+            disabled={!productId || Boolean(busy)}
+            onClick={() => void writeScript()}
+            className="cw-video-btn cw-video-primary"
+          >
+            {busy === "script" ? "Writing…" : script ? "Rewrite script" : "Write script"}
+          </button>
+          <p className="cw-video-note">The clip uses this script for its spoken lines.</p>
+        </div>
+        {script?.hook ? (
+          <div className="cw-video-script" aria-live="polite">
+            <p className="cw-video-label">{script.title}</p>
+            <p><strong>0–2s</strong> · {script.hook}</p>
+            {script.firstFrame || script.hookVisual ? (
+              <p className="cw-video-note">On screen · {script.firstFrame || script.hookVisual}</p>
+            ) : null}
+            {(script.beats || []).map((b, i) => (
+              <p key={`${b.t}-${i}`}>
+                <strong>{b.t}</strong> · {b.spoken}
+              </p>
+            ))}
+            {script.cta ? <p><strong>CTA</strong> · {script.cta}</p> : null}
+          </div>
+        ) : null}
+      </section>
+      <section className="cw-video-card">
+        <div className="cw-video-head">
+          <h3 className="cw-video-label">Affiliate links</h3>
+          {product ? (
+            <Link href={`/commerce/products?product=${product.id}`} className="cw-video-link">
+              Products
+            </Link>
+          ) : null}
+        </div>
+        {catalog === undefined ? (
+          <p className="cw-video-note">Checking tracked links…</p>
+        ) : rows.length ? (
+          <div data-affiliate-offer className="cw-video-offers">
+            {rows.map((row) => (
+              <div key={row.key} data-market={row.market || "sku"} className="cw-video-offer">
+                <div className="cw-video-offer-info">
+                  <p className="text-[12px] font-semibold text-[#111827]">
+                    {row.label}
+                    {row.shop ? <span className="font-normal text-[#6B7280]"> · {row.shop}</span> : null}
+                  </p>
+                  <p className="cw-video-note">
+                    {row.url ? hostOf(row.url) : "No tracked link yet"}
+                    {row.review ? ` · ${row.review}` : ""}
+                    {row.extra ? ` · ${row.extra}` : ""}
+                  </p>
+                </div>
+                <div className="cw-video-actions">
+                  {row.url ? (
+                    <button
+                      type="button"
+                      aria-label={`Copy ${row.market || "SKU"} link`}
+                      onClick={() => void copyLink(row.key, row.url)}
+                      className="cw-video-link"
+                    >
+                      {copied === row.key ? "Copied" : "Copy"}
+                    </button>
+                  ) : null}
+                  {row.url ? (
+                    <a href={row.url} target="_blank" rel="noreferrer" className="cw-video-link">
+                      Open tracked link
+                    </a>
+                  ) : null}
+                  {row.shopUrl ? (
+                    <a href={row.shopUrl} target="_blank" rel="noreferrer" title="Shop listing, not the tracked link" className="cw-video-link cw-video-shop">
+                      Shop listing
+                    </a>
+                  ) : null}
+                </div>
+              </div>
+            ))}
+          </div>
+        ) : (
+          <div className="cw-video-note">
+            <p className="text-[12px] text-[#4B5563]">No tracked link on this SKU yet.</p>
+            {httpsUrl(product?.sourceUrl) ? (
+              <a href={product?.sourceUrl} target="_blank" rel="noreferrer" className="cw-video-link">
+                Open the shop listing
+              </a>
+            ) : null}
+          </div>
+        )}
+        {manualUrl ? (
+          <input
+            readOnly
+            value={manualUrl}
+            aria-label="Copy this link manually"
+            onFocus={(event) => event.currentTarget.select()}
+            className="cw-video-field"
+          />
+        ) : null}
+        <p className="cw-video-note">{disclosure}</p>
+      </section>
       {browse && typeof document !== "undefined"
         ? createPortal(
-            <div className="fixed inset-0 z-50 flex items-end justify-center bg-black/45 p-3 sm:items-center" onClick={() => setBrowse(false)}>
+            <dialog
+              ref={dialog}
+              className="cw-browse-dialog"
+              aria-label="Browse SKUs"
+              onCancel={() => setBrowse(false)}
+              onClick={() => setBrowse(false)}
+              onKeyDown={(event) => {
+                if (event.key !== "Tab") return;
+                const nodes = event.currentTarget.querySelectorAll<HTMLElement>("button:enabled, input:enabled, a[href]");
+                const first = nodes[0];
+                const last = nodes[nodes.length - 1];
+                if (document.activeElement === (event.shiftKey ? first : last)) {
+                  event.preventDefault();
+                  (event.shiftKey ? last : first)?.focus();
+                }
+              }}
+            >
               <div
-                role="dialog"
-                aria-modal="true"
-                aria-label="Browse SKUs"
-                className="flex max-h-[min(86vh,44rem)] w-full max-w-3xl flex-col overflow-hidden rounded-2xl bg-white shadow-xl"
+                className="cw-video-catalog flex max-h-[min(86vh,44rem)] w-full max-w-3xl flex-col overflow-hidden rounded-2xl bg-white shadow-xl"
                 onClick={(e) => e.stopPropagation()}
               >
                 <div className="flex items-center justify-between gap-3 border-b border-[#E5E7EB] px-4 py-3">
                   <p className="text-sm font-semibold text-[#111827]">Pick a SKU</p>
-                  <button type="button" onClick={() => setBrowse(false)} className="text-[12px] font-semibold text-[#652DFF]">
+                  <button type="button" onClick={() => setBrowse(false)} className="cw-video-link">
                     Close
                   </button>
                 </div>
@@ -711,14 +871,14 @@ export function AffiliateCanvas({
                     onChange={(e) => setSkuQuery(e.target.value)}
                     placeholder="Search the catalog"
                     aria-label="Search SKU"
-                    className="h-9 w-full rounded-full bg-[#F3F4F8] px-3 text-[13px] outline-none"
-                    autoFocus
+                    className="cw-video-field"
                   />
-                  <div className="mt-2 flex flex-wrap gap-1" role="group" aria-label="Category">
+                  <div className="cw-video-categories" role="group" aria-label="Category">
                     <button
                       type="button"
                       onClick={() => setSkuCat("All")}
-                      className={cn("shrink-0 rounded-full px-2.5 py-1 text-[11px] font-semibold", skuCat === "All" ? "bg-[#111827] text-white" : "bg-[#F3F4F8] text-[#6B7280]")}
+                      aria-pressed={skuCat === "All"}
+                      className="cw-video-chip"
                     >
                       All
                     </button>
@@ -727,7 +887,8 @@ export function AffiliateCanvas({
                         key={name}
                         type="button"
                         onClick={() => setSkuCat(name)}
-                        className={cn("shrink-0 rounded-full px-2.5 py-1 text-[11px] font-semibold", skuCat === name ? "bg-[#111827] text-white" : "bg-[#F3F4F8] text-[#6B7280]")}
+                        aria-pressed={skuCat === name}
+                        className="cw-video-chip"
                       >
                         {name}
                         <span className="ml-1 text-[10px] opacity-60">{n}</span>
@@ -746,10 +907,12 @@ export function AffiliateCanvas({
                             key={row.id}
                             type="button"
                             onClick={() => {
-                              setProductId(row.id);
+                              selectProduct(characterId, row.id);
+                              if (!on) onProductChange?.(row.id);
                               setBrowse(false);
                             }}
-                            className={cn("overflow-hidden rounded-xl border text-left", on ? "border-[#111827] ring-1 ring-[#111827]" : "border-[#E5E7EB]")}
+                            aria-pressed={on}
+                            className="cw-video-item"
                           >
                             {photo ? (
                               // eslint-disable-next-line @next/next/no-img-element
@@ -758,7 +921,9 @@ export function AffiliateCanvas({
                               <span className="grid aspect-square place-items-center bg-[#F3F4F8] text-[11px] text-[#9CA3AF]">No photo</span>
                             )}
                             <span className="block px-2 py-1.5">
-                              <span className="block text-[10px] font-semibold text-[#6B7280]">{inferCategory(row)}</span>
+                              <span className="block text-[11px] text-[#58667b]">
+                                {[inferCategory(row), shopName(row.provider), row.market?.toUpperCase()].filter(Boolean).join(" · ")}
+                              </span>
                               <span className="mt-0.5 line-clamp-2 text-[12px] font-semibold leading-snug text-[#111827]">{row.title}</span>
                             </span>
                           </button>
@@ -769,7 +934,7 @@ export function AffiliateCanvas({
                     <p className="text-[13px] text-[#6B7280]">
                       {products.length ? "No SKU matches." : "No SKUs yet. Import on "}
                       {products.length ? null : (
-                        <Link href="/commerce/products" className="font-semibold text-[#652DFF]">
+                        <Link href="/commerce/products" className="cw-video-link">
                           Products
                         </Link>
                       )}
@@ -778,7 +943,7 @@ export function AffiliateCanvas({
                   )}
                 </div>
               </div>
-            </div>,
+            </dialog>,
             document.body,
           )
         : null}

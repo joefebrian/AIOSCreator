@@ -108,6 +108,14 @@ export const RATE_CARDS: RateCard[] = [
     note: "720p $0.14/s (480p $0.08, 1080p $0.25). We send 720p 9:16. Max 15s. I2V still also $0.01 image input.",
   },
   {
+    model: "muse-video-2",
+    label: "Muse Video 2 · 720p",
+    provider: "meta",
+    unit: "sec",
+    usd: 0.08,
+    note: "Meta muse-video-2.0. $0.08/s of output video. Input reference video is also $0.08/s. 720p only. 4–30s. Same key as Muse Image.",
+  },
+  {
     model: "gpt-image-2.5-flare",
     label: "GPT Image 2.5 Flare",
     provider: "openai",

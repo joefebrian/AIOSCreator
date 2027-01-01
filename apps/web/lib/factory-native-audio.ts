@@ -96,6 +96,14 @@ export const FACTORY_RENDER_MODELS: RenderModelCapability[] = [
     acceptsVoiceId: false,
     issue: "The Higgsfield Seedance adapter sends a prompt, seconds, size, and a still. It does not set an audio parameter, so native speech is not verified on this path.",
   },
+  {
+    id: "muse-video-2",
+    label: "Muse Video 2",
+    nativeAudio: "verified",
+    durationSec: [4, 30],
+    acceptsVoiceId: false,
+    issue: "",
+  },
 ];
 
 export function renderModel(id: string) {

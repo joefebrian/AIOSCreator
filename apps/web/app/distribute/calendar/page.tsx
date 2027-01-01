@@ -1,15 +1,53 @@
 "use client";
 
-import { useEffect, useMemo, useState } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { Btn, inputClass, Page, Pill, Surface, TextLink } from "@/components/ui";
 import { AFFILIATE_DISCLOSURE } from "@/lib/affiliate-skill";
 
-type Account = { id: string; platform: string; accountName: string; handle?: string; connectionState: string; hasToken: boolean };
+type Account = {
+  id: string;
+  platform: string;
+  accountName: string;
+  handle?: string;
+  platformUserId?: string;
+  status: string;
+  connectionState: string;
+  hasToken: boolean;
+  targetKey: string;
+};
+type Destination = { picked: Account[]; mode: string; boardId: string; approvedFor: string; changed?: boolean };
+const emptyDestination: Destination = { picked: [], mode: "direct", boardId: "", approvedFor: "" };
+
+function selectable(a: Account) {
+  return a.status === "active" && Boolean(a.targetKey?.trim());
+}
+
+function sameLogin(a: Account, picked: Account) {
+  return selectable(a) && a.id === picked.id && a.targetKey === picked.targetKey &&
+    a.platform === picked.platform && a.platformUserId === picked.platformUserId && a.hasToken === picked.hasToken;
+}
+
+function refreshDestination(current: Destination | undefined, accounts: Account[]): Destination {
+  if (!current) {
+    const connected = accounts.filter((a) => a.hasToken);
+    const picked = (connected.length ? connected : accounts.slice(0, 1)).filter(selectable);
+    return { ...emptyDestination, picked };
+  }
+  // A background refresh must never transfer consent or silently drop one recipient.
+  if (current.picked.some((picked) => !accounts.some((a) => sameLogin(a, picked)))) {
+    return { ...emptyDestination, changed: true };
+  }
+  return current;
+}
+
+type Board = { id: string; name: string };
+type BoardResult = { owner: string; targetKey: string; boards: Board[]; note: string };
 type Media = { url: string; label: string };
 type Character = { id: string; name: string; media: Media[] };
 type Post = {
   id: string;
   accountId: string;
+  targetKey?: string;
   platform: string;
   mediaUrl: string;
   caption: string;
@@ -62,8 +100,9 @@ export default function CalendarPage() {
   const [week, setWeek] = useState(() => startOfWeek(new Date()));
   const [error, setError] = useState("");
   const [busy, setBusy] = useState("");
-  const [accountIds, setAccountIds] = useState<string[]>([]);
-  const [pickedDefault, setPickedDefault] = useState(false);
+  const [destination, setDestination] = useState<Destination>();
+  const { picked, mode, boardId, approvedFor } = destination ?? emptyDestination;
+  const loadVersion = useRef(0);
   const [characterId, setCharacterId] = useState("");
   const [mediaUrl, setMediaUrl] = useState("");
   const [caption, setCaption] = useState("");
@@ -74,33 +113,45 @@ export default function CalendarPage() {
   const [privacy, setPrivacy] = useState("private");
   const [kids, setKids] = useState(false);
   const [scheduledAt, setScheduledAt] = useState("");
-  const [mode, setMode] = useState("direct");
-  const [approve, setApprove] = useState(false);
-  const [boards, setBoards] = useState<{ id: string; name: string }[]>([]);
-  const [boardId, setBoardId] = useState("");
-  const [boardsNote, setBoardsNote] = useState("");
+  const [boardResult, setBoardResult] = useState<BoardResult>();
 
-  async function load() {
-    const res = await fetch("/api/distribute/posts");
-    const json = await res.json();
-    setPosts(json.posts || []);
-    setAccounts(json.accounts || []);
-    setCharacters(json.characters || []);
-    return (json.accounts || []) as Account[];
-  }
+  const load = useCallback((signal?: AbortSignal) => {
+    const version = ++loadVersion.current;
+    return fetch("/api/distribute/posts", { cache: "no-store", signal })
+      .then(async (res) => {
+        const json = await res.json();
+        if (signal?.aborted || version !== loadVersion.current) return;
+        if (!res.ok || !Array.isArray(json.accounts)) throw new Error(json.error || "Could not refresh logins.");
+        const rows: Account[] = json.accounts;
+        if (new Set(rows.map((a) => a.id)).size !== rows.length) throw new Error("Duplicate login IDs. Check Accounts.");
+        setPosts(json.posts || []);
+        setAccounts(rows);
+        setDestination((current) => refreshDestination(current, rows));
+        setCharacters(json.characters || []);
+      })
+      .catch((err) => {
+        if (signal?.aborted || version !== loadVersion.current) return;
+        setAccounts([]);
+        setDestination((current) => current && refreshDestination(current, []));
+        setError(err instanceof Error ? err.message : String(err));
+      });
+  }, []);
 
   useEffect(() => {
-    void load().then((rows) => {
-      if (pickedDefault) return;
-      const connected = rows.filter((a) => a.hasToken).map((a) => a.id);
-      setAccountIds(connected.length ? connected : rows[0] ? [rows[0].id] : []);
-      setPickedDefault(true);
-    });
+    const controller = new AbortController();
+    const { signal } = controller;
+    const refresh = () => {
+      if (!signal.aborted) void load(signal);
+    };
+    refresh();
     const t = setInterval(() => {
-      void fetch("/api/distribute/tick", { method: "POST" }).then(() => load());
+      void fetch("/api/distribute/tick", { method: "POST", signal }).then(refresh, refresh);
     }, 30000);
-    return () => clearInterval(t);
-  }, [pickedDefault]);
+    return () => {
+      clearInterval(t);
+      controller.abort();
+    };
+  }, [load]);
 
   const days = useMemo(() => {
     return Array.from({ length: 7 }, (_, i) => {
@@ -111,51 +162,63 @@ export default function CalendarPage() {
   }, [week]);
 
   const mediaOptions = useMemo(() => characters.find((c) => c.id === characterId)?.media || [], [characters, characterId]);
-  const selected = accounts.filter((a) => accountIds.includes(a.id));
+  const selected = picked.filter((p) => accounts.some((a) => sameLogin(a, p)));
+  const accountIds = selected.map((a) => a.id);
   const video = /\.mp4($|\?)/i.test(mediaUrl);
   const wantsYoutube = selected.some((a) => a.platform === "youtube");
   const pinLogins = selected.filter((a) => a.platform === "pinterest" && a.hasToken);
   const pinLogin = pinLogins.length === 1 ? pinLogins[0] : undefined;
   const wantBoard = Boolean(pinLogin) && mode === "direct" && !video;
+  const boardOwner = wantBoard ? pinLogin?.id : undefined;
+  const boardTarget = wantBoard ? pinLogin?.targetKey : undefined;
+  const currentBoards = boardResult && boardResult.owner === boardOwner && boardResult.targetKey === boardTarget
+    ? boardResult : undefined;
+  const boards = currentBoards?.boards ?? [];
+  const boardsNote = currentBoards?.note;
+  const needsSeparateBoards = pinLogins.length > 1 && mode === "direct" && !video;
+  const ready = selected.length > 0 && selected.length === picked.length && !needsSeparateBoards &&
+    (!wantBoard || boards.some((b) => b.id === boardId));
+  const targets = selected.map((a) => ({ accountId: a.id, targetKey: a.targetKey }));
+  const approvalKey = JSON.stringify([targets, mode, wantBoard ? boardId : ""]);
+  const approve = ready && approvedFor === approvalKey;
   const today = localDay(new Date());
   const pickedDay = scheduledAt.slice(0, 10);
   const range = `${days[0].toLocaleDateString(undefined, { month: "short", day: "numeric" })} – ${days[6].toLocaleDateString(undefined, { month: "short", day: "numeric" })}`;
 
-  function applyAccounts(next: string[]) {
-    setAccountIds(next);
-    const rows = accounts.filter((a) => next.includes(a.id));
-    setMode(suggestMode(rows, video));
+  function applyAccounts(next: Account[]) {
+    setDestination({ ...emptyDestination, picked: next, mode: suggestMode(next, video) });
+  }
+
+  function changeMode(next: string) {
+    setDestination((current) => current && { ...current, mode: next, boardId: "", approvedFor: "" });
   }
 
   useEffect(() => {
-    if (!wantBoard || !pinLogin) {
-      setBoards([]);
-      setBoardId("");
-      setBoardsNote("");
-      return;
-    }
-    let stop = false;
-    setBoardsNote("");
-    void fetch(`/api/distribute/boards?accountId=${encodeURIComponent(pinLogin.id)}`)
-      .then((r) => r.json())
-      .then((json) => {
-        if (stop) return;
-        const rows = ((json.boards || []) as { id: string; name: string }[]).filter((b) => b.id && b.name);
-        setBoards(rows);
-        setBoardId((cur) => (rows.some((b) => b.id === cur) ? cur : rows[0]?.id || ""));
-        if (json.error) setBoardsNote(json.error);
-        else if (!rows.length) setBoardsNote("This login has no board yet.");
+    if (!boardOwner || !boardTarget) return;
+    const controller = new AbortController();
+    const { signal } = controller;
+    const binding = { owner: boardOwner, targetKey: boardTarget };
+    void fetch(`/api/distribute/boards?accountId=${encodeURIComponent(boardOwner)}`, { cache: "no-store", signal })
+      .then(async (res) => {
+        const json = await res.json();
+        if (signal.aborted) return;
+        if (!res.ok || json.error) {
+          setBoardResult({ ...binding, boards: [], note: json.error || "Could not load boards." });
+          return;
+        }
+        const rows = ((json.boards || []) as Board[]).filter((b) => b.id && b.name);
+        setBoardResult({ ...binding, boards: rows, note: rows.length ? "" : "This login has no board yet." });
       })
       .catch(() => {
-        if (!stop) setBoardsNote("Could not load boards.");
+        if (!signal.aborted) setBoardResult({ ...binding, boards: [], note: "Could not load boards." });
       });
-    return () => {
-      stop = true;
-    };
-  }, [wantBoard, pinLogin?.id]);
+    return () => controller.abort();
+  }, [boardOwner, boardTarget]);
 
   async function create(e: React.FormEvent) {
     e.preventDefault();
+    if (busy || !ready || (approve && commercial && !disclosure.trim())) return;
+    setDestination((current) => current && { ...current, approvedFor: "" });
     setBusy("create");
     setError("");
     try {
@@ -164,6 +227,7 @@ export default function CalendarPage() {
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({
           accountIds,
+          targets,
           characterId: characterId || undefined,
           mediaUrl,
           caption,
@@ -180,6 +244,10 @@ export default function CalendarPage() {
           containsSyntheticMedia: true,
         }),
       });
+      if (res.status === 409) {
+        setDestination({ ...emptyDestination, changed: true });
+        await load();
+      }
       const json = await res.json();
       if (!res.ok) throw new Error(json.error || "create failed");
       setCaption("");
@@ -244,10 +312,10 @@ export default function CalendarPage() {
               </button>
               <div className="mt-2 space-y-1.5">
                 {items.map((p) => {
-                  const account = accounts.find((a) => a.id === p.accountId);
+                  const account = accounts.find((a) => a.id === p.accountId && a.targetKey && a.targetKey === p.targetKey);
                   return (
                     <a key={p.id} href={`/distribute/queue?post=${p.id}`} className="block rounded-lg bg-white/80 px-1.5 py-1 text-[11px] text-[#374151]">
-                      <Pill tone={p.status === "published" || p.status === "exported" ? "ready" : p.status === "failed" ? "off" : p.approval === "approved" ? "on" : "muted"}>
+                      <Pill tone={p.status === "published" || p.status === "exported" ? "ready" : p.status === "failed" ? "off" : p.approval === "approved" && account ? "on" : "muted"}>
                         {p.platform}
                       </Pill>
                       <span className="mt-0.5 block truncate">
@@ -270,7 +338,7 @@ export default function CalendarPage() {
           Connected logins publish. Others get an export pack. <TextLink href="/distribute/accounts">Accounts</TextLink>
         </p>
         <form onSubmit={create} className="mt-4 grid gap-3 md:grid-cols-2">
-          <fieldset className="md:col-span-2">
+          <fieldset className="md:col-span-2" disabled={Boolean(busy)}>
             <legend className="text-[11px] font-semibold tracking-[0.16em] text-[#6B7280]">Logins</legend>
             <div className="mt-2 flex flex-wrap gap-2">
               {accounts.map((a) => {
@@ -279,11 +347,14 @@ export default function CalendarPage() {
                   <button
                     key={a.id}
                     type="button"
-                    onClick={() => applyAccounts(on ? accountIds.filter((id) => id !== a.id) : [...accountIds, a.id])}
+                    aria-pressed={on}
+                    disabled={!selectable(a)}
+                    onClick={() => applyAccounts(on ? selected.filter((item) => item.id !== a.id) : [...selected, a])}
                     className={`rounded-full border px-3 py-1.5 text-[13px] font-semibold ${on ? "border-[#652DFF] bg-[#F6F3FF] text-[#3B1D9A]" : "border-[#E6E8EE] text-[#4B5563]"}`}
                   >
                     {a.handle ? `@${a.handle}` : a.accountName} · {a.platform}
-                    {a.hasToken ? "" : " · export"}
+                    {a.platformUserId ? ` · ID ${a.platformUserId}` : ""}
+                    {a.status !== "active" ? " · paused" : !selectable(a) ? " · verify login" : a.hasToken ? "" : " · export"}
                   </button>
                 );
               })}
@@ -293,15 +364,22 @@ export default function CalendarPage() {
                 </p>
               ) : null}
             </div>
+            {destination?.changed ? (
+              <p role="alert" className="mt-2 text-[13px] text-[#B91C1C]">
+                The destination changed or could not be verified. Choose your logins and board again before approving.
+              </p>
+            ) : null}
           </fieldset>
           <label className="text-[11px] font-semibold tracking-[0.16em] text-[#6B7280]">
             Character
             <select
               className={inputClass}
+              disabled={Boolean(busy)}
               value={characterId}
               onChange={(e) => {
                 setCharacterId(e.target.value);
                 setMediaUrl("");
+                changeMode(mode);
               }}
             >
               <option value="">None</option>
@@ -320,11 +398,12 @@ export default function CalendarPage() {
             Media
             <select
               className={inputClass}
+              disabled={Boolean(busy)}
               value={mediaOptions.some((m) => m.url === mediaUrl) ? mediaUrl : ""}
               onChange={(e) => {
                 const url = e.target.value;
                 setMediaUrl(url);
-                setMode(suggestMode(selected, /\.mp4($|\?)/i.test(url)));
+                changeMode(suggestMode(selected, /\.mp4($|\?)/i.test(url)));
               }}
             >
               <option value="">{characterId ? "Pick from this character…" : "Pick a character, or paste a path"}</option>
@@ -336,11 +415,12 @@ export default function CalendarPage() {
             </select>
             <input
               className={inputClass}
+              disabled={Boolean(busy)}
               placeholder="/api/media/…"
               value={mediaUrl}
               onChange={(e) => {
                 setMediaUrl(e.target.value);
-                setMode(suggestMode(selected, /\.mp4($|\?)/i.test(e.target.value)));
+                changeMode(suggestMode(selected, /\.mp4($|\?)/i.test(e.target.value)));
               }}
               required
             />
@@ -397,14 +477,22 @@ export default function CalendarPage() {
           ) : null}
           <label className="text-[11px] font-semibold tracking-[0.16em] text-[#6B7280]">
             Mode
-            <select className={inputClass} value={mode} onChange={(e) => setMode(e.target.value)}>
+            <select className={inputClass} disabled={Boolean(busy) || !destination} value={mode} onChange={(e) => changeMode(e.target.value)}>
               <option value="direct">Direct</option>
               <option value="inbox">Inbox</option>
               <option value="export">Export pack</option>
             </select>
           </label>
           <label className="flex items-center gap-2 text-[13px] font-semibold">
-            <input type="checkbox" checked={approve} onChange={(e) => setApprove(e.target.checked)} />
+            <input
+              type="checkbox"
+              disabled={Boolean(busy) || !ready}
+              checked={approve}
+              onChange={(e) => {
+                const key = e.target.checked ? approvalKey : "";
+                setDestination((current) => current && { ...current, approvedFor: key });
+              }}
+            />
             Approve now
           </label>
           {video && selected.some((a) => a.platform === "pinterest") ? (
@@ -413,8 +501,16 @@ export default function CalendarPage() {
           {wantBoard ? (
             <label className="text-[11px] font-semibold tracking-[0.16em] text-[#6B7280]">
               Board
-              <select className={inputClass} value={boardId} onChange={(e) => setBoardId(e.target.value)}>
-                {boards.length === 0 ? <option value="">No board yet</option> : null}
+              <select
+                className={inputClass}
+                disabled={Boolean(busy)}
+                value={boardId}
+                onChange={(e) => {
+                  const id = e.target.value;
+                  setDestination((current) => current && { ...current, boardId: id, approvedFor: "" });
+                }}
+              >
+                <option value="">Choose board</option>
                 {boards.map((board) => (
                   <option key={board.id} value={board.id}>
                     {board.name}
@@ -423,12 +519,12 @@ export default function CalendarPage() {
               </select>
             </label>
           ) : null}
-          {pinLogins.length > 1 && mode === "direct" && !video ? (
+          {needsSeparateBoards ? (
             <p className="text-[12px] text-[#6B7280] md:col-span-2">Each Pinterest login needs its own board. Schedule one login at a time.</p>
           ) : null}
           {boardsNote ? <p className="text-[12px] text-[#B91C1C] md:col-span-2">{boardsNote}</p> : null}
           <div className="md:col-span-2">
-            <Btn type="submit" disabled={busy === "create" || accountIds.length === 0 || (wantBoard && !boardId) || (approve && commercial && !disclosure.trim())}>
+            <Btn type="submit" disabled={busy === "create" || !ready || (approve && commercial && !disclosure.trim())}>
               {busy === "create" ? "Saving…" : "Add to calendar"}
             </Btn>
           </div>

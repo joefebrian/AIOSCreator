@@ -75,7 +75,7 @@ export function episodeInputs(drama: Drama, ep: DramaEpisode) {
   const first = beats[0]?.stillUrl;
   const previous = drama.episodes.find((e) => e.index === ep.index - 1);
   const extend = model === "seedance-2-5" && ep.index > 0;
-  const multi = model === "seedance-2-5" || model.startsWith("wan-");
+  const multi = model === "seedance-2-5" || model === "muse-video-2" || model.startsWith("wan-");
   const refs: { code: string; name: string; url: string }[] = [];
   if (first) refs.push({ code: "OPEN", name: "opening frame", url: first });
   if (multi) {

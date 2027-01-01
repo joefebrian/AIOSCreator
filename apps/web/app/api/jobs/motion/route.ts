@@ -1,7 +1,7 @@
 import { randomUUID } from "node:crypto";
 import fs from "node:fs";
 import { after, NextResponse } from "next/server";
-import { cometSeedanceI2V, falDreamActorV2, grokImagineVideoI2V, higgsfieldKlingStdI2V, hostPublicFile, klingMotionControl, sanitizeCloudVideoPrompt } from "@/lib/cloud-video";
+import { cometSeedanceI2V, falDreamActorV2, grokImagineVideoI2V, higgsfieldKlingStdI2V, hostPublicFile, klingMotionControl, museVideo2I2V, sanitizeCloudVideoPrompt } from "@/lib/cloud-video";
 import { byteplusSeedanceClip } from "@/lib/byteplus-dreamina";
 import { dashscopeWan3Video } from "@/lib/dashscope-wan";
 import { comfyFreeVram, comfyH3I2V, comfyH3I2VLong, comfyH3R2V, comfyHunyuanI2V, comfyLtxI2V, comfyWanAnimate2, comfyWanI2V } from "@/lib/comfy";
@@ -149,7 +149,8 @@ export async function POST(req: Request) {
     engine.id.startsWith("kling") ||
     engine.id === "dreamactor-v2" ||
     engine.id.startsWith("seedance") ||
-    engine.id === "grok-imagine-video";
+    engine.id === "grok-imagine-video" ||
+    engine.id === "muse-video-2";
   if (paidCloud) {
     try {
       assertSpendAllowed({ model: engine.id, durationSec });
@@ -208,6 +209,16 @@ export async function POST(req: Request) {
         fs.writeFileSync(dest, buffer);
       } else if (engineId === "grok-imagine-video") {
         const buffer = await grokImagineVideoI2V(src, prompt || "", durationSec);
+        fs.writeFileSync(dest, buffer);
+      } else if (engineId === "muse-video-2") {
+        const buffer = await museVideo2I2V(
+          src,
+          prompt || "",
+          durationSec,
+          extraPaths,
+          body.aspect,
+          (label) => updateJob(jobId, { progress: label }),
+        );
         fs.writeFileSync(dest, buffer);
       } else if (engineId === "seedance-2-5-extend") {
         if (!mot || !fs.existsSync(mot)) throw new Error("Seedance Extend needs a source video (previous clip).");

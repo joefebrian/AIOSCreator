@@ -234,10 +234,10 @@ export function buildStack() {
     {
       id: "meta",
       name: "Meta Muse",
-      for: "Muse Image 1.0 stills",
+      for: "Muse Image 1.0 and Muse Video 2",
       topup: TOPUP.meta,
       ready: keyed("meta"),
-      note: "$0.01/image. Generate + multi-ref edit. Key in Settings.",
+      note: "$0.01/image. Video $0.08/s at 720p. One key in Settings.",
     },
     {
       id: "kling",

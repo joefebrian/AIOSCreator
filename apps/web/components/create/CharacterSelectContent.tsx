@@ -1,6 +1,7 @@
 "use client";
 
 import { useEffect, useMemo, useState } from "react";
+import { useSelectionTask } from "./workspace/useSelectionTask";
 import { cn } from "@/lib/cn";
 import { isProductMediaUrl } from "@/lib/media-kind";
 import { thumbSrc } from "@/lib/media-url";
@@ -17,6 +18,7 @@ export function CharacterSelectContent({
   open,
   onClose,
   onPick,
+  beginUpload,
   name,
   kind = "image",
   generation,
@@ -26,12 +28,20 @@ export function CharacterSelectContent({
   open: boolean;
   onClose: () => void;
   onPick: (url: string, kind: "image" | "video") => void;
+  beginUpload: () => () => boolean;
   name: string;
   kind?: SelectKind;
   generation: SelectAsset[];
   inspiration: SelectAsset[];
   uploadKind?: "character" | "motion";
 }) {
+  const pending = useSelectionTask(open);
+  const [uploadError, setUploadError] = useState("");
+  function dismiss() {
+    pending.invalidate();
+    setUploadError("");
+    onClose();
+  }
   const [board, setBoard] = useState<"generation" | "inspiration">("generation");
   const [filter, setFilter] = useState<"image" | "video">(kind === "video" ? "video" : "image");
 
@@ -44,7 +54,10 @@ export function CharacterSelectContent({
   useEffect(() => {
     if (!open) return;
     const onKey = (e: KeyboardEvent) => {
-      if (e.key === "Escape") onClose();
+      if (e.key === "Escape") {
+        setUploadError("");
+        onClose();
+      }
     };
     window.addEventListener("keydown", onKey);
     return () => window.removeEventListener("keydown", onKey);
@@ -72,21 +85,30 @@ export function CharacterSelectContent({
         : "image/png,image/jpeg,image/webp";
 
   async function upload(file: File) {
+    const inDialog = pending.begin();
+    const latest = beginUpload();
+    const owns = () => inDialog() && latest();
     const isVid = /^video\//.test(file.type) || /\.(mp4|webm|mov)$/i.test(file.name);
     const upKind = kind === "any" ? (isVid ? "motion" : "character") : uploadKind;
     const form = new FormData();
     form.append("file", file);
     form.append("kind", upKind);
-    const res = await fetch("/api/media/upload", { method: "POST", body: form });
-    const json = await res.json();
-    if (!res.ok) return;
-    const url = json.mediaUrl as string;
-    onPick(url, upKind === "motion" ? "video" : "image");
-    onClose();
+    setUploadError("");
+    try {
+      const res = await fetch("/api/media/upload", { method: "POST", body: form });
+      if (!owns()) return;
+      const json = await res.json();
+      if (!owns()) return;
+      if (!res.ok || !json.mediaUrl) throw new Error("Upload failed");
+      onPick(json.mediaUrl, upKind === "motion" ? "video" : "image");
+      dismiss();
+    } catch {
+      if (owns()) setUploadError("Upload failed. Please try again.");
+    }
   }
 
   return (
-    <div className="fixed inset-0 z-50 flex items-start justify-center bg-black/40 p-4 pt-16" onClick={onClose}>
+    <div className="fixed inset-0 z-50 flex items-start justify-center bg-black/40 p-4 pt-16" onClick={dismiss}>
       <div
         className="flex max-h-[min(80vh,720px)] w-full max-w-4xl flex-col overflow-hidden rounded-2xl bg-white shadow-xl"
         onClick={(e) => e.stopPropagation()}
@@ -107,7 +129,7 @@ export function CharacterSelectContent({
               </button>
             ))}
           </div>
-          <button type="button" onClick={onClose} className="text-[13px] font-semibold text-[#6B7280]">
+          <button type="button" onClick={dismiss} className="text-[13px] font-semibold text-[#6B7280]">
             Close
           </button>
         </div>
@@ -140,7 +162,7 @@ export function CharacterSelectContent({
                   title={a.label || a.url}
                   onClick={() => {
                     onPick(a.url, a.kind);
-                    onClose();
+                    dismiss();
                   }}
                   className="group overflow-hidden rounded-xl border border-[#E5E7EB] text-left hover:border-[#E11D48]"
                 >
@@ -172,6 +194,7 @@ export function CharacterSelectContent({
           )}
         </div>
 
+        {uploadError ? <p role="alert" className="px-4 text-sm">{uploadError}</p> : null}
         <div className="flex items-center justify-between border-t border-[#E5E7EB] px-4 py-3">
           <p className="text-[11px] text-[#9CA3AF]">This character only. No Community.</p>
           <label className="cursor-pointer rounded-lg border border-[#E5E7EB] px-3 py-1.5 text-[12px] font-semibold">

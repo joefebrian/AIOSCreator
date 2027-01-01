@@ -1,7 +1,7 @@
 import { randomUUID } from "node:crypto";
 import fs from "node:fs";
 import path from "node:path";
-import { cometSeedanceI2V, grokImagineVideoI2V } from "./cloud-video";
+import { cometSeedanceI2V, grokImagineVideoI2V, museVideo2I2V } from "./cloud-video";
 import { dashscopeWan3Video } from "./dashscope-wan";
 import { waitForGpuIdle } from "./gpu-gate";
 import { factoryScriptLlm, generateScriptBatch, generateScriptForProduct, researchProduct } from "./llm";
@@ -144,12 +144,14 @@ async function writeStill(opts: {
 
 function engineProvider(engineId: string) {
   if (engineId === "grok-imagine-video") return "grok";
+  if (engineId === "muse-video-2") return "meta";
   if (engineId === "seedance-2-5") return "higgsfield";
   return "dashscope";
 }
 
 function engineLabel(engineId: string) {
   if (engineId === "grok-imagine-video") return "Grok Video";
+  if (engineId === "muse-video-2") return "Muse Video 2";
   if (engineId === "seedance-2-5") return "Seedance";
   return "Wan";
 }
@@ -166,6 +168,7 @@ async function renderScene(opts: {
   const { src, prompt, durationSec, engineId, extra, clipId, onProgress } = opts;
   try {
     if (engineId === "grok-imagine-video") return await grokImagineVideoI2V(src, prompt, durationSec);
+    if (engineId === "muse-video-2") return await museVideo2I2V(src, prompt, durationSec, extra, "9:16", onProgress);
     if (engineId === "seedance-2-5") return await cometSeedanceI2V(src, prompt, durationSec, engineId, extra);
     return await dashscopeWan3Video({
       prompt,

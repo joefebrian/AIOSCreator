@@ -1,3 +1,4 @@
+import { withDistributionLock, writeDistributionFile } from "./distribution-store";
 import { randomUUID } from "node:crypto";
 import fs from "node:fs";
 import path from "node:path";
@@ -31,6 +32,8 @@ export type SocialAccount = {
   accountName: string;
   handle?: string;
   platformUserId?: string;
+  // New on every login, even if the same provider ID is reconnected.
+  bindingId?: string;
   niche?: string;
   country?: string;
   language?: string;
@@ -64,16 +67,13 @@ function nowIso() {
 function readStore(): Store {
   const file = filePath();
   if (!fs.existsSync(file)) return { accounts: [], apps: {} };
-  try {
-    const raw = JSON.parse(fs.readFileSync(file, "utf8")) as Partial<Store>;
-    return { accounts: raw.accounts || [], apps: raw.apps || {} };
-  } catch {
-    return { accounts: [], apps: {} };
-  }
+  const raw = JSON.parse(fs.readFileSync(file, "utf8")) as Partial<Store>;
+  if (!Array.isArray(raw.accounts)) throw new Error("Invalid account store");
+  return { accounts: raw.accounts, apps: raw.apps || {} };
 }
 
 function writeStore(store: Store) {
-  fs.writeFileSync(filePath(), JSON.stringify(store, null, 2), "utf8");
+  writeDistributionFile(filePath(), store);
 }
 
 export function socialApps(): SocialApps {
@@ -114,10 +114,12 @@ export function publicApps(apps: SocialApps = socialApps()): PublicSocialApps {
 }
 
 export function saveSocialApps(patch: SocialApps): SocialApps {
-  const store = readStore();
-  store.apps = { ...store.apps, ...patch };
-  writeStore(store);
-  return store.apps;
+  return withDistributionLock(() => {
+    const store = readStore();
+    store.apps = { ...store.apps, ...patch };
+    writeStore(store);
+    return store.apps;
+  });
 }
 
 export function listSocialAccounts(): SocialAccount[] {
@@ -125,59 +127,98 @@ export function listSocialAccounts(): SocialAccount[] {
 }
 
 export function getSocialAccount(id: string): SocialAccount | undefined {
-  return readStore().accounts.find((a) => a.id === id);
+  const matches = readStore().accounts.filter((a) => a.id === id);
+  return matches.length === 1 ? matches[0] : undefined;
 }
 
-export function publicAccount(row: SocialAccount) {
-  const { accessToken, refreshToken, ...rest } = row;
-  return {
-    ...rest,
-    hasToken: Boolean(accessToken),
-  };
+// Public concurrency key. Contains no access or refresh credentials.
+export function targetKey(row?: SocialAccount): string {
+  if (!row || row.status !== "active") return "";
+  // REV3 could retain a previous login's refresh token when replacing the
+  // access token. A provider ID alone cannot verify a legacy credential pair.
+  if ((row.accessToken || row.refreshToken) && !row.bindingId?.trim()) return "";
+  return JSON.stringify([row.id, row.platform, row.platformUserId || null, row.bindingId || null, !!row.accessToken]);
+}
+
+type PublicSocialAccount = Omit<SocialAccount, "accessToken" | "refreshToken"> & {
+  hasToken: boolean;
+  targetKey: string;
+};
+
+export function publicAccount(row: SocialAccount): PublicSocialAccount {
+  const account = { ...row, hasToken: Boolean(row.accessToken), targetKey: targetKey(row) };
+  delete account.accessToken;
+  delete account.refreshToken;
+  return account;
 }
 
 export function upsertSocialAccount(input: Partial<SocialAccount> & { platform: SocialPlatform }): SocialAccount {
-  const store = readStore();
-  const now = nowIso();
-  const existing = input.id ? store.accounts.find((a) => a.id === input.id) : undefined;
-  const row: SocialAccount = {
-    id: existing?.id || randomUUID(),
-    platform: input.platform,
-    accountName: input.accountName || existing?.accountName || input.platform,
-    handle: input.handle ?? existing?.handle,
-    platformUserId: input.platformUserId ?? existing?.platformUserId,
-    niche: input.niche ?? existing?.niche,
-    country: input.country ?? existing?.country,
-    language: input.language ?? existing?.language,
-    defaultCharacterId: input.defaultCharacterId ?? existing?.defaultCharacterId,
-    accountSubtype: input.accountSubtype || existing?.accountSubtype || "creator_hybrid_manual",
-    status: input.status || existing?.status || "active",
-    connectionState: input.connectionState || existing?.connectionState || "disconnected",
-    auditStatus: input.auditStatus || existing?.auditStatus || (input.platform === "tiktok" ? "inbox_only" : "unaudited"),
-    dailyQuotaRemaining: input.dailyQuotaRemaining ?? existing?.dailyQuotaRemaining,
-    tokenExpiry: input.tokenExpiry ?? existing?.tokenExpiry,
-    accessToken: input.accessToken ?? existing?.accessToken,
-    refreshToken: input.refreshToken ?? existing?.refreshToken,
-    scopes: input.scopes ?? existing?.scopes,
-    extra: input.extra ?? existing?.extra,
-    lastError: input.lastError,
-    createdAt: existing?.createdAt || now,
-    updatedAt: now,
-  };
-  store.accounts = existing
-    ? store.accounts.map((a) => (a.id === existing.id ? row : a))
-    : [row, ...store.accounts];
-  writeStore(store);
-  return row;
+  return withDistributionLock(() => {
+    const store = readStore();
+    const now = nowIso();
+    const existing = input.id ? store.accounts.find((a) => a.id === input.id) : undefined;
+    const reconnect = input.accessToken !== undefined || input.refreshToken !== undefined || (existing && (
+      input.platform !== existing.platform ||
+      (input.platformUserId !== undefined && input.platformUserId !== existing.platformUserId)
+    ));
+    const row: SocialAccount = {
+      bindingId: reconnect ? randomUUID() : existing?.bindingId,
+      id: existing?.id || randomUUID(),
+      platform: input.platform,
+      accountName: input.accountName || existing?.accountName || input.platform,
+      handle: reconnect ? input.handle : input.handle ?? existing?.handle,
+      platformUserId: reconnect ? input.platformUserId : input.platformUserId ?? existing?.platformUserId,
+      niche: input.niche ?? existing?.niche,
+      country: input.country ?? existing?.country,
+      language: input.language ?? existing?.language,
+      defaultCharacterId: input.defaultCharacterId ?? existing?.defaultCharacterId,
+      accountSubtype: input.accountSubtype || existing?.accountSubtype || "creator_hybrid_manual",
+      status: input.status || existing?.status || "active",
+      connectionState: input.connectionState || existing?.connectionState || "disconnected",
+      auditStatus: input.auditStatus || existing?.auditStatus || (input.platform === "tiktok" ? "inbox_only" : "unaudited"),
+      dailyQuotaRemaining: input.dailyQuotaRemaining ?? existing?.dailyQuotaRemaining,
+      tokenExpiry: reconnect ? input.tokenExpiry : input.tokenExpiry ?? existing?.tokenExpiry,
+      accessToken: reconnect ? input.accessToken : input.accessToken ?? existing?.accessToken,
+      refreshToken: reconnect ? input.refreshToken : input.refreshToken ?? existing?.refreshToken,
+      scopes: reconnect ? input.scopes : input.scopes ?? existing?.scopes,
+      extra: reconnect ? input.extra : input.extra ?? existing?.extra,
+      lastError: input.lastError,
+      createdAt: existing?.createdAt || now,
+      updatedAt: now,
+    };
+    store.accounts = existing
+      ? store.accounts.map((a) => (a.id === existing.id ? row : a))
+      : [row, ...store.accounts];
+    writeStore(store);
+    return row;
+  });
+}
+
+// Refreshes and asynchronous provider callbacks must not restore a replaced login.
+export function updateBoundAccount(
+  original: SocialAccount,
+  patch: Pick<Partial<SocialAccount>, "accessToken" | "refreshToken" | "tokenExpiry" | "lastError" | "connectionState">,
+) {
+  return withDistributionLock(() => {
+    const store = readStore();
+    const current = store.accounts.find((a) => a.id === original.id);
+    if (!current || !targetKey(current) || targetKey(current) !== targetKey(original) ||
+        current.accessToken !== original.accessToken || current.refreshToken !== original.refreshToken) return;
+    Object.assign(current, patch, { updatedAt: nowIso() });
+    writeStore(store);
+    return current;
+  });
 }
 
 export function deleteSocialAccount(id: string): boolean {
-  const store = readStore();
-  const n = store.accounts.length;
-  store.accounts = store.accounts.filter((a) => a.id !== id);
-  if (store.accounts.length === n) return false;
-  writeStore(store);
-  return true;
+  return withDistributionLock(() => {
+    const store = readStore();
+    const n = store.accounts.length;
+    store.accounts = store.accounts.filter((a) => a.id !== id);
+    if (store.accounts.length === n) return false;
+    writeStore(store);
+    return true;
+  });
 }
 
 export function oauthStateFile() {

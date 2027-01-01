@@ -178,8 +178,23 @@ const CRAWLER_HEADERS: Record<string, string> = {
   "Accept-Language": "id-ID,id;q=0.9,en;q=0.8",
 };
 
+// Shopee's product HTML is an empty app shell. Link-preview clients get the public title and photo card.
+const SHOPEE_PREVIEW_HEADERS: Record<string, string>[] = [
+  {
+    "User-Agent": "WhatsApp/2.24.1.1",
+    Accept: "text/html",
+    "Accept-Language": "id-ID,id;q=0.9,en;q=0.8",
+  },
+  {
+    "User-Agent": "Twitterbot/1.0",
+    Accept: "text/html",
+    "Accept-Language": "id-ID,id;q=0.9,en;q=0.8",
+  },
+];
+
 function uaChain(url: string): Record<string, string>[] {
-  if (/shopee\.|tokopedia\.|lazada\./i.test(url)) return [CRAWLER_HEADERS, CHROME_HEADERS];
+  if (/shopee\./i.test(url)) return [...SHOPEE_PREVIEW_HEADERS, CRAWLER_HEADERS, CHROME_HEADERS];
+  if (/tokopedia\.|lazada\./i.test(url)) return [CRAWLER_HEADERS, CHROME_HEADERS];
   return [CHROME_HEADERS, CRAWLER_HEADERS];
 }
 
